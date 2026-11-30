@@ -1,0 +1,57 @@
+{
+  "app": {
+    "name": "BOSS 职位整理助手",
+    "version": "0.1.0",
+    "autoOpenBossWindow": true,
+    "openBossOnStart": true
+  },
+  "cdp": {
+    "host": "127.0.0.1",
+    "preferredPort": 9333,
+    "portRange": [9333, 9360],
+    "connectTimeoutMs": 15000,
+    "requestTimeoutMs": 20000
+  },
+  "webview": {
+    "controlWidth": 1300,
+    "controlHeight": 900,
+    "bossWidth": 1300,
+    "bossHeight": 900,
+    "devTools": true,
+    "backgroundColor": "#f4f1ea"
+  },
+  "boss": {
+    "origin": "https://www.zhipin.com",
+    "loginUrl": "https://www.zhipin.com/web/user/?ka=header-login",
+    "homeUrl": "https://www.zhipin.com/",
+    "listApiPath": "/wapi/zpgeek/search/joblist.json",
+    "detailApiPath": "/wapi/zpgeek/job/detail.json",
+    "scene": 1,
+    "pageSize": 30,
+    "defaultPages": 3,
+    "maxPages": 3,
+    "cityRequired": true,
+    "maxResponseBytes": 8388608
+  },
+  "rateLimit": {
+    "listMinDelayMs": 2000,
+    "detailMinDelayMs": 2500,
+    "detailMaxDelayMs": 4500,
+    "maxDetailRequestsPerRun": 500,
+    "maxConsecutiveDetailFailures": 3
+  },
+  "risk": {
+    "stopOnCode37": true,
+    "stopOnCaptcha": true,
+    "stopOnConsecutiveFailures": 3
+  },
+  "export": {
+    "softLimitBytes": 83886080,
+    "hardLimitBytes": 104857600,
+    "splitAtBytes": 83886080
+  },
+  "ui": {
+    "pollIntervalMs": 2000,
+    "maxRecentLogs": 80
+  }
+}

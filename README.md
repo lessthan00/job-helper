@@ -1,0 +1,370 @@
+# BOSS 职位整理助手
+
+> Windows 11 本机运行的 BOSS 直聘职位信息辅助整理工具。独立 WebView2 窗口复用真实登录态，Node.js 负责业务逻辑，SQLite 去重，按城市导出 JSON。
+
+**当前状态：Round 1（连接与登录验证）可运行。** 已完成独立 WebView2 窗口、独立 User Data Folder、CDP 连接、页面上下文 `/wapi/` fetch 体检、SQLite 初始化、本地控制台、环境体检和 exe 打包脚本。尚未进入列表采集/详情补全/导出（Round 2–4）。
+
+![控制台](docs/assets/round1-ui.png)
+
+---
+
+## 1. 它解决什么问题
+
+BOSS 直聘的职位信息适合按城市、关键词、薪资、经验、学历逐层筛选。手动复制岗位既慢又容易漏。本工具把流程收敛为：
+
+1. 在工具的独立 WebView2 窗口里扫码登录（不碰日常 Edge/Chrome 数据）；
+2. 输入城市 + 关键词，先采集列表基本信息；
+3. 在本地结果里筛选，再对选中的岗位补全详情；
+4. 按城市导出 JSON，按 `job_id` 去重，按时间窗口增量更新。
+
+**只读、可见、本机运行。** 不自动打招呼、不投递、不发消息，不采集招聘者/候选人个人信息。
+
+---
+
+## 2. Round 1 已完成
+
+| 能力 | 状态 | 说明 |
+|---|---|---|
+| 独立 WebView2 窗口 | ✅ | `webview-node` C++ host + 独立 `userDataFolder` |
+| 控制台 + BOSS 双窗口 | ✅ | 同一私有 profile，共享登录态；CDP 一个端口两个 target |
+| CDP 连接 | ✅ | `--remote-debugging-port`，Node 只连 `127.0.0.1` |
+| 页面上下文 fetch | ✅ | 在 BOSS 页面里执行 `fetch('/wapi/...')`，不从 Node 直连 BOSS |
+| 登录态体检 | ✅ | 未登录实测 HTTP 200 + `code=37`；风控实测 `code=35` 正确停止 |
+| SQLite | ✅ | `node:sqlite`，schema 与需求一致，新增内部 `app_meta` |
+| 本地控制台 | ✅ | 令牌校验、CSP、无 CORS、只绑定 `127.0.0.1` |
+| 环境体检 | ✅ | `npm run doctor`，`--cdp` 实测窗口 + CDP |
+| exe 打包脚本 | ✅ | `@yao-pkg/pkg` + 外置 native host |
+| 列表/详情/导出 | ⏳ | Round 2–4 |
+
+### 已验证的环境
+
+| 项 | 值 |
+|---|---|
+| Windows | Windows 11 |
+| Node.js | v24.16.0 |
+| WebView2 Runtime | 158.0.4370.45 |
+| CDP | `Edg/158.0.4370.45`，Protocol 1.3 |
+| SQLite | 3.53.0（Node 内置） |
+| 打包目标 | `node22-win-x64` |
+
+### Round 1 实测结论
+
+- 两个 WebView2 窗口可共享同一个私有 profile，并同时出现在 `/json/list` 中；
+- CDP WebSocket 可执行 `Runtime.evaluate`，`fetch` 在 `https://www.zhipin.com` 页面上下文发起；
+- 未登录 profile 请求列表接口返回 **HTTP 200 + `code=37`（环境存在异常）**，UI 正确显示“需要登录”，不自动重试；
+- 连续请求后 BOSS 返回 **`code=35`（IP 地址存在异常行为）**，UI 正确显示“触发风控”并停止；
+- 退出时关闭窗口、CDP、SQLite，并清理解除单实例锁。
+
+> 真实扫码登录后的 `code=0` 成功路径需要用户本人在 BOSS 窗口完成登录后验证。Round 1 不会自动登录，也不会绕过验证码。
+
+---
+
+## 3. 技术选型
+
+### 3.1 窗口：`webview-node`（已验证，不切 Tauri）
+
+`webview-node@0.1.5` 用 C++ 原生 host 创建 WebView2 窗口，Node.js 通过 stdin/stdout 长度前缀 JSON 通信，API 类似 Electron。它只有约 3.2 MB 的 host + 164 KB loader，不打包 Chromium。
+
+关键验证：**该包本身没有暴露 CDP 配置参数，但 WebView2 官方支持通过环境变量传入浏览器开关**：
+
+```text
+WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333
+```
+
+在 `require('webview-node')` 和创建窗口之前设置该变量，实测 CDP `/json/version` 与 `/json/list` 均可用。因此首选方案成立，Round 1 不切换到 Tauri。
+
+> 安全取舍：只传 `--remote-debugging-port`，不传 `--remote-allow-origins=*`。Node 的 WebSocket 客户端不发送 Origin，实测可连接；这样浏览器页面无法随意连本地 CDP。
+
+### 3.2 SQLite：Node 内置 `node:sqlite`
+
+选择 `node:sqlite` 的 `DatabaseSync`，而不是 `better-sqlite3`：
+
+- 不需要 `node-gyp` / Visual Studio Build Tools；
+- 不需要预编译 `.node` 二进制，exe 打包更简单；
+- 少一个原生依赖，安装包更小、迁移更稳；
+- 本工具数据量是“几千条职位”级别，同步 API 足够。
+
+要求 Node.js ≥ 22.13（内置 SQLite）；仓库按 Node 24 开发和验证。
+
+### 3.3 打包：`@yao-pkg/pkg`
+
+Electron 的 100–200 MB 包体与本项目“体积尽可能小”冲突，不选。使用 `@yao-pkg/pkg` 产出单文件 exe，外置 `webview2-host.exe` + `WebView2Loader.dll`。具体体积见下方“构建”一节（已回填实测值）。
+
+### 3.4 回退决策树（重要）
+
+```text
+启动/doctor
+  ├─ 能创建 WebView2 窗口？
+  │    ├─ 否 → 检查 Runtime / UDF 权限 / 安全软件
+  │    └─ 是
+  │         ├─ CDP /json/version 可用？
+  │         │    ├─ 是 → 使用 webview-node（当前方案）
+  │         │    └─ 否 → 不静默切换；报 CDP_UNAVAILABLE，
+  │         │          提示可用 Tauri 壳重新构建/运行
+  │         └─ 窗口可创建但 CDP 始终不可用
+  │              → 评估 Tauri 壳（Rust 只负责窗口 + WebView2，
+  │                Node.js sidecar 继续跑业务逻辑）
+  └─ 完全不支持 WebView2 → 提示安装 Evergreen Runtime
+```
+
+**是否自动切 Tauri：不自动。** 原因：Tauri 需要 Rust 工具链、WebView2 的 `additionalBrowserArgs` 配置和 sidecar 打包，构建链与 `webview-node` 不同；静默切换会让“同一份源码/同一个 exe”行为不一致，也会让体积、安装步骤和故障排查不可预期。正确做法是 `doctor`/启动时明确报告 `CDP_UNAVAILABLE`，由维护者选择 `--shell tauri` 构建。
+
+若切换，代码改动范围：
+
+| 模块 | 改动 |
+|---|---|
+| `src/main.js` | 启动器改为选择 shell；Tauri 模式启动 sidecar |
+| 新增 `src/shell/` | Tauri 窗口创建、`additionalBrowserArgs`、sidecar stdio/HTTP 桥 |
+| `src/cdp_bridge.js` | **不变**（仍连 `127.0.0.1:PORT`） |
+| `src/boss_session.js` / `db.js` / `export.js` | **不变** |
+| `ui/` | **不变** |
+| 打包 | Tauri bundle + Node sidecar（或单文件 sidecar），体积/安装器重做 |
+
+Tauri v2 的窗口配置支持 `additionalBrowserArgs`（`tauri.conf.json` 的 `app.windows[]`），Rust API 为 `WebviewWindowBuilder::additional_browser_args`；注意不同 browser args 的 WebView 必须使用不同 data directory。
+
+---
+
+## 4. 环境要求
+
+- Windows 10/11 x64（本项目在 Windows 11 验证）
+- Node.js **≥ 22.13**（推荐 24 LTS；`node:sqlite` 内置）
+- Microsoft Edge WebView2 Runtime（Win11 通常自带；缺失时按提示安装 Evergreen Runtime）
+- 无需管理员权限；无需云 API；无需代理池
+
+---
+
+## 5. 快速开始（源码运行）
+
+```powershell
+cd boss-job-helper
+npm install
+npm run doctor
+npm start
+```
+
+首次启动会：
+
+1. 创建独立的 `%LOCALAPPDATA%\BossJobHelper\WebView2` 配置目录；
+2. 打开“控制台”和“BOSS直聘 · 登录与采集窗口”两个 WebView2 窗口；
+3. 在 BOSS 窗口里点击顶部 **APP扫码登录**，用手机扫码；
+4. 回到控制台，选择城市、输入关键词，点 **测试列表接口**。
+
+未登录时看到 `code=37` 是正常的。登录成功后应看到 `code=0` 和职位样本。
+
+> 如果当前环境禁止把 WebView2 数据写到 `%LOCALAPPDATA%`（例如受限沙箱/企业策略），设置一个可写目录：
+>
+> ```powershell
+> $env:BOSS_HELPER_HOME = "D:\BossJobHelperData"
+> npm start
+> ```
+>
+> 该目录下会生成 `data/`、`logs/`、`WebView2/`、`exports/`。
+
+---
+
+## 6. 目录与数据
+
+```text
+boss-job-helper/
+├── src/
+│   ├── main.js              # 启动、单实例、CDP 环境变量、打包入口
+│   ├── app.js               # 双窗口、状态、生命周期
+│   ├── cdp_bridge.js        # CDP WebSocket + 页面上下文 fetch
+│   ├── boss_session.js      # 登录/列表接口体检
+│   ├── boss_api.js          # 城市码、URL、响应分类（纯函数）
+│   ├── db.js                # node:sqlite
+│   ├── ui_server.js         # 127.0.0.1 控制台 HTTP + 令牌
+│   ├── config.js
+│   ├── paths.js
+│   ├── logger.js
+│   ├── runtime_check.js
+│   ├── single_instance.js
+│   └── net.js
+├── ui/                      # 控制台（无框架、离线）
+├── schema/init.sql
+├── config/settings.json
+├── data/city_codes.json     # 374 个 BOSS 城市码
+├── scripts/
+│   ├── doctor.js
+│   ├── init-db.js
+│   └── build.js
+├── test/
+├── docs/
+└── package.json
+```
+
+运行数据默认在：
+
+```text
+%LOCALAPPDATA%\BossJobHelper\
+├── data\boss_jobs.db
+├── exports\
+├── logs\app-YYYYMMDD.log
+├── runtime\app.lock / runtime.json
+└── WebView2\           # 独立 profile，含登录态，勿手动复制
+```
+
+**不会读写** 日常 Edge/Chrome 的 profile、Cookie、密码库。
+
+---
+
+## 7. 配置
+
+`config/settings.json` 是唯一配置入口。关键项：
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `cdp.preferredPort` | 9333 | CDP 优先端口，占用时在 `portRange` 内顺延 |
+| `boss.defaultPages` / `maxPages` | 3 / 3 | 默认/最大页数 |
+| `boss.pageSize` | 30 | 列表每页 |
+| `rateLimit.listMinDelayMs` | 2000 | 列表页间隔下限 |
+| `rateLimit.detailMinDelayMs` / `detailMaxDelayMs` | 2500 / 4500 | 详情随机间隔 |
+| `rateLimit.maxDetailRequestsPerRun` | 500 | 单次详情上限 |
+| `risk.stopOnCode37` | true | code=37 暂停并提示登录 |
+| `export.splitAtBytes` | 80 MB | 导出拆分阈值 |
+| `export.hardLimitBytes` | 100 MB | 单文件硬上限 |
+
+---
+
+## 8. 构建 exe
+
+```powershell
+npm run build
+```
+
+产物：
+
+```text
+dist\
+├── BossJobHelper.exe
+├── native\webview2-host.exe
+├── native\WebView2Loader.dll
+├── README.md
+└── boss-job-helper-portable-win-x64.zip
+```
+
+`native/` 必须与 exe 同层；不要只复制 exe。打包后脚本会自动执行 `BossJobHelper.exe --self-test`，检查快照内资源、`node:sqlite`、native host 和 config。构建脚本会把 PE 子系统从 Console 改为 Windows GUI，双击时只出现 WebView2 窗口，不会多一个黑色控制台；日志仍写入 `logs/`。
+
+**实测体积**：
+
+| 文件 | 体积 |
+|---|---|
+| `BossJobHelper.exe` | 57 MB（59,814,314 bytes） |
+| `native/webview2-host.exe` | 3.1 MB（3,251,915 bytes） |
+| `native/WebView2Loader.dll` | 161 KB（164,704 bytes） |
+| 解压后合计 | 60 MB（63,230,933 bytes） |
+| portable zip | 23 MB（24,523,710 bytes） |
+
+体积优化说明：
+
+- 不打包 Chromium/Electron，复用系统 WebView2 Runtime；
+- SQLite 用 Node 内置模块，不额外带 `better-sqlite3` 原生二进制；
+- 只引入 `webview-node` 一个运行时依赖；
+- `pkg` 使用 GZip 压缩；如需更小可改 Brotli，但首启解压更慢；
+- 安装包阶段（Round 5）可再用 NSIS/7-Zip 压缩，预计在 portable zip 基础上略小。
+
+---
+
+## 9. 常用命令
+
+```powershell
+npm start                  # 启动
+npm run doctor             # 环境体检
+node scripts/doctor.js --cdp   # 实测窗口 + CDP
+npm run init-db            # 初始化/检查 SQLite
+npm test                   # 单元测试（默认跳过真实 CDP）
+$env:BOSS_HELPER_INTEGRATION="1"; npm test   # 含真实 WebView2 CDP
+npm run build              # 打包 exe + zip
+node src/main.js --self-test   # 不开窗口，检查资源/模块
+```
+
+---
+
+## 10. 故障排查
+
+### 10.1 “Failed to create WebView2 Controller”
+
+WebView2 无法在指定的 `userDataFolder` 创建控制器。常见原因：
+
+- 目录不可写，或被企业策略/沙箱限制；
+- 目录位于受限的 `%TEMP%`；
+- 安全软件拦截 `msedgewebview2.exe`。
+
+处理：设置 `BOSS_HELPER_HOME` 到普通可写目录，退出安全软件对该目录的拦截，重启工具。`npm run doctor --cdp` 会实际验证。
+
+### 10.2 `code=37` / `code=35`
+
+- `37`：登录态失效或环境校验未通过。UI 会暂停并提示重新登录；**不自动刷新 token、不重试**。
+- `35`：IP 地址存在异常行为。UI 会按风控停止，避免继续请求。
+
+如果扫码登录后仍持续出现 `37/35`，说明当前页面上下文的注入式 fetch 被平台判定为异常。此时不要连续重试。可在 Round 2 讨论启用“被动旁听页面自身搜索请求”的兼容模式（CDP `Network` 域），它仍然不绕过验证、不直连 BOSS，但需要你确认是否接受对“必须由我们主动 fetch”的硬约束做校准。
+
+### 10.3 CDP 端口不可用
+
+- 确认没有被其他程序占用：`npm run doctor` 会显示实际端口；
+- 确认安全软件没有拦截 `webview2-host.exe` / `msedgewebview2.exe`；
+- 启动日志会输出 `CDP 端点可用` 或 `CDP 调试端口不可用`。
+
+### 10.4 单实例锁
+
+异常退出后若提示“已在运行”，确认没有窗口后删除：
+
+```text
+%LOCALAPPDATA%\BossJobHelper\runtime\app.lock
+```
+
+---
+
+## 11. 合规边界
+
+- 仅只读采集用户主动搜索并明确触发的职位；
+- 不实现自动打招呼、投递、消息发送；
+- 不采集招聘者/候选人个人信息；
+- 不逆向 `__zp_stoken__`，不自动刷新 token，不使用代理池；
+- 不自动识别/绕过验证码或滑块；
+- 不对外分发采集数据；
+- 使用前请自行确认符合 BOSS 直聘用户协议与当地法律。
+
+---
+
+## 12. 迁移到另一台 Win11
+
+1. 安装 Node.js ≥ 22.13（源码运行）或直接使用打包后的 `dist`；
+2. 确认 WebView2 Runtime 存在（Win11 通常自带）；
+3. 源码：复制仓库 → `npm install` → `npm start`；
+4. 便携版：复制整个 `dist`（含 `native/`）→ 双击 `BossJobHelper.exe`；
+5. 登录态不随仓库迁移；首次在新机器上重新扫码；
+6. 如需带走数据，复制 `%LOCALAPPDATA%\BossJobHelper\data\`（不要把 `WebView2\` 目录跨机器复制）。
+
+---
+
+## 13. Round 计划
+
+| 轮次 | 内容 | 状态 |
+|---|---|---|
+| Round 1 | 窗口 + 独立 Profile + 登录态验证 + CDP + API 体检 | ✅ |
+| Round 2 | 阶段一列表采集 + SQLite + 筛选 UI | 待开始 |
+| Round 3 | 阶段二详情补全 + 限速 + 风控停止 | 待开始 |
+| Round 4 | 增量更新 + 按城市导出 + 80MB 拆分 | 待开始 |
+| Round 5 | 错误处理 + 日志 + README/安装包 | 待开始 |
+
+每轮结束更新本 README 与 `docs/DEVELOPMENT.md`，一轮一个 commit。
+
+---
+
+## 14. 参考与致谢
+
+- [webview-node](https://www.npmjs.com/package/webview-node)（MIT）：WebView2 原生宿主。
+- [Microsoft WebView2 文档](https://learn.microsoft.com/microsoft-edge/webview2/)：`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` / `remote-debugging-port`。
+- [eatmoreduck/boss-zhipin-scraper](https://github.com/eatmoreduck/boss-zhipin-scraper)（MIT）：BOSS 列表接口、城市码、`code=37` 与 CDP 风险经验参考；本项目未复制其绕过逻辑。
+- `data/city_codes.json` 来自上述项目的公开城市码表（374 个城市），仅用于本地城市名 → 9 位城市码映射。
+
+---
+
+## 15. 已知限制
+
+- 真实登录后的 `code=0` 路径尚未在本机完成（需要用户扫码）；Round 1 只验证到未登录 `37` 与风控 `35`。
+- BOSS 接口/字段可能变化；Round 2 会用真实响应做适配。
+- `webview-node` 是社区包，若其 native host 行为变化，可能需要锁定版本或切 Tauri 壳。
+- 当前只支持 Windows x64。
+- CDP 调试端口仅绑定 `127.0.0.1`，但本机其他进程理论上可访问；工具退出即关闭。不要在不信任的多用户机器上运行。

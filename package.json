@@ -1,0 +1,41 @@
+{
+  "name": "boss-job-helper",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Windows 11 本机运行的 BOSS 直聘职位信息辅助整理工具（WebView2 + Node.js，只读采集）",
+  "main": "src/main.js",
+  "bin": "src/main.js",
+  "scripts": {
+    "start": "node src/main.js",
+    "doctor": "node scripts/doctor.js",
+    "init-db": "node scripts/init-db.js",
+    "test": "node --test test/boss_api.test.js test/db.test.js test/logger.test.js test/cdp_integration.test.js",
+    "verify": "npm run test && npm run doctor",
+    "build": "node scripts/build.js",
+    "build:dir": "node scripts/build.js --dir-only"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "dependencies": {
+    "webview-node": "0.1.5"
+  },
+  "devDependencies": {
+    "@yao-pkg/pkg": "^6.26.1"
+  },
+  "pkg": {
+    "scripts": [
+      "src/**/*.js"
+    ],
+    "assets": [
+      "ui/**/*",
+      "config/**/*",
+      "schema/**/*",
+      "data/**/*"
+    ],
+    "outputPath": "dist",
+    "targets": [
+      "node22-win-x64"
+    ]
+  }
+}

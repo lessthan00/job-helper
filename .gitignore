@@ -1,0 +1,31 @@
+# dependencies
+node_modules/
+
+# build output
+dist/
+build/
+*.exe
+*.msi
+*.7z
+*.zip
+
+# local runtime data (never commit login state or collected jobs)
+.runtime/
+doctor-webview2-*/
+data/local/
+*.db
+*.db-wal
+*.db-shm
+*.log
+
+# editor / OS
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini
+
+# test artifacts
+coverage/
+test/.tmp/
+*.png
+!docs/assets/*.png

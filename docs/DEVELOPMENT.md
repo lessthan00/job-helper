@@ -1,0 +1,238 @@
+# 开发记录
+
+本文档按轮次记录“做了什么、为什么、验证结果、遗留问题”。README 面向使用者，本文件面向维护者。
+
+---
+
+## Round 1 · 连接与登录验证（2026-11-30）
+
+### 目标
+
+1. 创建独立 WebView2 桌面窗口；
+2. 使用独立 User Data Folder，不碰日常浏览器；
+3. 用户手动扫码登录；
+4. 通过 CDP 在页面上下文执行 `/wapi/` fetch；
+5. 探测 CDP 端口并给出可复现的验证方式；
+6. 建立 SQLite schema 和后续轮次可复用的骨架。
+
+### 关键决策
+
+#### 1. 选 `webview-node`，不选 Electron/Tauri
+
+- Electron 自带 Chromium，包体 100–200MB，与“体积尽可能小”冲突；
+- Tauri 需要 Rust 工具链，窗口 + sidecar 的构建链更重；
+- `webview-node` 只有 3.2MB host + 164KB loader，复用系统 WebView2；Node.js 业务逻辑不变；
+- **风险点**：包本身没有 CDP 参数。验证发现 WebView2 支持 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`，在创建窗口前设置即可暴露 CDP，因此首选方案成立。
+
+验证代码位置：`src/main.js` 的 `prepareCdpEnvironment()`。
+
+#### 2. 双窗口共享一个 profile
+
+控制台和 BOSS 登录窗口都使用：
+
+```text
+%LOCALAPPDATA%\BossJobHelper\WebView2
+```
+
+实测两个窗口共享同一 WebView2 浏览器进程，`/json/list` 同时看到两个 page target，CDP 一个端口可操作两者，Cookie/登录态共享。
+
+#### 3. 控制台走本地 HTTP + 令牌，不走 `file://`
+
+- `ui_server.js` 只监听 `127.0.0.1:0`（随机端口）；
+- 每次启动生成 32 字符随机令牌，UI 从 URL 读取后写入 `sessionStorage` 并从地址栏移除；
+- API 必须带 `x-app-token`；CSP 禁止外部脚本/连接；无 CORS 头；
+- 避免 `file://` 页面在 WebView2 中的权限差异，也方便后续接 SSE/轮询。
+
+#### 4. SQLite 用 `node:sqlite`
+
+- 无原生编译/预编译依赖，便于 pkg 打包和迁移；
+- schema 严格保留需求中的 `jobs_basic` / `jobs_detail`，额外增加 `app_meta` 存 schema 版本；
+- `PRAGMA journal_mode=WAL`、`foreign_keys=ON`、`busy_timeout=5000`。
+
+#### 5. 不自动切 Tauri
+
+`webview-node` 已实测暴露 CDP，Round 1 不触发回退。回退决策树和改动范围见 `README.md` 3.4 与 `docs/decisions/0001-webview2-shell.md`。
+
+### 实现清单
+
+| 文件 | 作用 |
+|---|---|
+| `src/main.js` | 参数、Node/WebView2 预检、端口选择、CDP 环境变量、单实例、启动/退出 |
+| `src/app.js` | 双窗口、CDP 状态轮询、登录体检、数据目录、生命周期 |
+| `src/cdp_bridge.js` | CDP HTTP/WS、target 查找、`Runtime.evaluate`、`fetchWapi` |
+| `src/boss_session.js` | 列表第 1 页体检、状态归类 |
+| `src/boss_api.js` | 城市码、URL 构造、响应分类、字段映射（纯函数） |
+| `src/ui_server.js` | 本地控制台、静态资源、令牌、CSP |
+| `src/db.js` | `node:sqlite` 初始化与统计 |
+| `src/config.js` | 配置合并/校验、同源校验 |
+| `src/paths.js` | `%LOCALAPPDATA%` / `BOSS_HELPER_HOME`、native host 解析 |
+| `src/logger.js` | 控制台 + 文件日志、敏感字段脱敏、最近日志 |
+| `src/runtime_check.js` | WebView2 注册表/文件系统探测、Node 版本、可写检查 |
+| `src/single_instance.js` | `app.lock`，异常退出清理 |
+| `ui/` | 控制台页面（无框架、离线） |
+| `schema/init.sql` | SQLite schema |
+| `scripts/doctor.js` | 环境体检；`--cdp` 实测 |
+| `scripts/build.js` | pkg 打包、native 复制、zip、自检 |
+| `test/` | 纯函数、DB、日志、可选 CDP 集成 |
+
+### 验证记录
+
+#### 环境
+
+```text
+Windows 11
+Node v24.16.0
+WebView2 Runtime 158.0.4370.45
+```
+
+#### `npm test`
+
+```text
+tests 13
+pass 12
+fail 0
+skipped 1   # CDP 集成默认跳过
+```
+
+带真实 CDP 的集成测试：
+
+```powershell
+$env:BOSS_HELPER_INTEGRATION="1"; npm test
+# tests 13 / pass 13 / fail 0
+```
+
+#### `npm run doctor`
+
+```text
+[OK ] Node.js >= 22.13         24.16.0
+[OK ] WebView2 Runtime         158.0.4370.45
+[OK ] webview2-host.exe        ...\webview-node\bin\webview2-host.exe
+[OK ] WebView2Loader.dll       ...\webview-node\bin\WebView2Loader.dll
+[OK ] SQLite schema            schema v1, jobs 0, details 0
+[OK ] CDP 端口可用             9333
+```
+
+#### `node scripts/doctor.js --cdp`
+
+```text
+[OK ] CDP 实测  Edg/158.0.4370.45, 1 target(s)
+```
+
+#### 应用启动
+
+```text
+CDP 端点可用            port 9333, Edg/158.0.4370.45, protocol 1.3
+WebView2 CDP 调试端口已就绪
+控制台窗口已就绪
+BOSS 登录窗口已打开
+```
+
+`/json/list` 返回两个 page target：
+
+```text
+https://www.zhipin.com/web/user/?ka=header-login
+http://127.0.0.1:<port>/
+```
+
+#### 页面上下文 fetch
+
+从未登录 profile 请求：
+
+```text
+GET /wapi/zpgeek/search/joblist.json?scene=1&query=Python&city=101020100&page=1&pageSize=30
+```
+
+结果：
+
+```json
+{
+  "httpStatus": 200,
+  "code": 37,
+  "message": "您的环境存在异常.",
+  "elapsedMs": 152
+}
+```
+
+UI 正确显示“需要登录 / 登录态未通过”，并给出重新登录提示；没有自动重试。
+
+随后同一未登录 profile 再次请求，返回：
+
+```json
+{
+  "httpStatus": 200,
+  "code": 35,
+  "message": "您的IP地址存在异常行为."
+}
+```
+
+UI 归类为“触发风控”并停止。`code=35` 已加入 `classifyListPayload` 的风控分支和单元测试。
+
+#### 退出
+
+`POST /api/app/quit` 后：
+
+- 控制台/BOSS 窗口关闭；
+- `webview2-host.exe` 退出；
+- CDP `9333` 不再监听；
+- `runtime/app.lock` 与 `runtime.json` 清理。
+
+### 踩坑记录
+
+#### 坑 1：`webview-node` 不暴露 CDP 参数
+
+包内 `CreateCoreWebView2EnvironmentWithOptions(nullptr, userData, nullptr, ...)` 没有 `AdditionalBrowserArguments`。但 WebView2 官方支持环境变量，实测有效。**必须在 `require('webview-node')` 之前设置**，因为 native host 在第一次 `show()` 时启动并继承环境变量。
+
+#### 坑 2：`userDataFolder` 放到 `%TEMP%` 会失败
+
+实测 `CreateCoreWebView2Controller` 失败，换成工作区/普通目录后正常。doctor 的 CDP 探测因此使用 `paths.home` 下的临时子目录，而不是 `os.tmpdir()`。产品默认使用 `%LOCALAPPDATA%`；若企业策略/沙箱禁止，支持 `BOSS_HELPER_HOME`。
+
+#### 坑 3：共享 host 进程不随窗口关闭退出
+
+`webview-node` 的 native host 是共享子进程，仅 `win.close()` 不会退出；测试/doctor 中需要 `require('webview-node/src/ipc').getSharedIpc().destroy()`。应用退出时 `Application.shutdown()` 会关闭全部窗口并让 Node 退出，host 随之退出（实测无残留）。
+
+#### 坑 4：target 已出现但页面还没提交文档
+
+首次集成测试失败：`/json/list` 已经能看到 `https://www.zhipin.com/...`，但 `Runtime.evaluate('location.origin')` 仍返回 `"null"`，说明 WebView2 还在 `about:blank`/导航提交前。`CdpBridge.waitForOrigin()` 现在会轮询到真正的同源文档就绪，再允许 `fetchWapi()`；`BossSession` 也加了 12 秒等待。
+
+#### 坑 5：页面上下文 fetch 的 37/35
+
+这是 Round 1 最重要的未解风险：
+
+- 未登录时 `37` 是预期；
+- 连续请求后 `35` 说明 BOSS 对注入式 fetch 有风控；
+- 登录后是否稳定返回 `code=0`，需要用户实际扫码验证；
+- 如果登录后仍持续 `37/35`，需要在 Round 2 讨论“被动旁听页面自身请求”的兼容模式（CDP `Network` 域），或调整采集触发方式。**不会自动绕过，也不会改用 Node 直连。**
+
+#### 打包结果
+
+`npm run build` 使用 `@yao-pkg/pkg` + `node22-win-x64`：
+
+| 文件 | 体积 |
+|---|---|
+| `BossJobHelper.exe` | 57 MB / 59,814,314 bytes |
+| `native/webview2-host.exe` | 3.1 MB |
+| `native/WebView2Loader.dll` | 161 KB |
+| 解压后合计 | 60 MB / 63,230,933 bytes |
+| portable zip | 23 MB / 24,523,710 bytes |
+
+打包后自动执行 `BossJobHelper.exe --self-test`，验证了快照内 UI/config/schema、`node:sqlite`、native host 和 WebView2 Runtime。实际启动打包版验证：`mode: packaged`，两个 target、CDP 可用、无令牌请求返回 403、退出后 host/CDP 清理。
+
+**构建坑**：pkg-fetch 从 GitHub Releases 下载 55MB base binary 时，Node 下载器在 11–12MB 处长时间停滞。改为用 `curl -L -C -` 手动下载到 `~/.pkg-cache/v3.6/fetched-v22.23.5-win-x64`，校验 SHA256 后构建成功。首次构建需要网络；后续可用缓存离线构建。
+
+### 遗留问题
+
+1. 真实登录后的 `code=0` 未验证（需要用户扫码）；
+2. BOSS 列表/详情字段仍需用真实响应校准；
+3. `code=35/37` 的停止策略已实现，但 UI 还缺少“本次运行已请求次数”计数（Round 3 补）；
+4. 单实例重复启动目前只提示 PID/端口，未实现“聚焦已有窗口”；
+5. 安装包（NSIS）未做，Round 5 完成；
+6. 图标/版本资源未写入 exe，Round 5 打磨。
+
+### 下一轮（Round 2）计划
+
+- `collector_basic.js`：按城市/关键词采集前 N 页（默认 3）；
+- 列表间隔 ≥ 2 秒，页数上限 3；
+- 写入 `jobs_basic`，`job_id` 去重，更新 `last_checked_at`；
+- UI 列表 + 薪资/经验/学历/公司名筛选；
+- 不自动进入详情，必须用户勾选/确认；
+- 用真实登录响应确认 `code=0` 字段，再决定是否需要被动旁听兼容模式。

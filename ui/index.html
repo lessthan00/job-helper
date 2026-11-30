@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <title>BOSS 职位整理助手 · 控制台</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <div class="paper-grain" aria-hidden="true"></div>
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">职</div>
+          <div class="brand-copy">
+            <div class="brand-name">BOSS 职位整理助手</div>
+            <div class="brand-sub">本机运行 · 只读采集 · 不绕过风控</div>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <span class="pill pill-local"><span class="dot"></span> 本地 WebView2</span>
+          <span class="pill pill-version" id="app-version">v0.1.0</span>
+        </div>
+      </header>
+
+      <main class="layout">
+        <section class="main-col">
+          <section class="hero">
+            <div class="hero-kicker">ROUND 01 / CONNECTION</div>
+            <h1>先确认连接，再开始整理。</h1>
+            <p class="hero-copy">
+              工具使用独立的 WebView2 配置目录承载你的真实登录态。所有 BOSS 接口请求都在页面上下文内发起，
+              Node.js 不直接访问 BOSS 服务器，也不读取或刷新 <code>__zp_stoken__</code>。
+            </p>
+            <div class="step-row" aria-label="连接步骤">
+              <span class="step-chip step-1">01 打开登录窗口</span>
+              <span class="step-chip step-2">02 扫码登录</span>
+              <span class="step-chip step-3">03 接口体检</span>
+            </div>
+          </section>
+
+          <section class="card query-card">
+            <div class="card-head">
+              <div>
+                <h2>接口体检</h2>
+                <p class="card-sub">只请求列表第 1 页，用于验证登录态与同源接口连通性；不写库、不翻页。</p>
+              </div>
+              <span class="tag">1 次请求</span>
+            </div>
+
+            <form id="check-form" class="query-form" autocomplete="off">
+              <label class="field">
+                <span class="field-label">城市 <em>必填</em></span>
+                <select id="city" name="city" required>
+                  <option value="上海" selected>上海</option>
+                  <option value="全国">全国</option>
+                  <option value="北京">北京</option>
+                  <option value="广州">广州</option>
+                  <option value="深圳">深圳</option>
+                  <option value="杭州">杭州</option>
+                  <option value="成都">成都</option>
+                  <option value="武汉">武汉</option>
+                  <option value="南京">南京</option>
+                  <option value="苏州">苏州</option>
+                  <option value="西安">西安</option>
+                  <option value="长沙">长沙</option>
+                  <option value="重庆">重庆</option>
+                  <option value="天津">天津</option>
+                  <option value="郑州">郑州</option>
+                  <option value="青岛">青岛</option>
+                  <option value="合肥">合肥</option>
+                  <option value="厦门">厦门</option>
+                  <option value="福州">福州</option>
+                  <option value="济南">济南</option>
+                  <option value="东莞">东莞</option>
+                  <option value="佛山">佛山</option>
+                  <option value="宁波">宁波</option>
+                  <option value="无锡">无锡</option>
+                </select>
+              </label>
+
+              <label class="field field-grow">
+                <span class="field-label">关键词 <em class="optional">可选</em></span>
+                <input id="keyword" name="keyword" type="text" maxlength="100" placeholder="例如：Python、产品经理、AI Agent" value="Python" />
+              </label>
+
+              <button type="submit" class="btn btn-primary" id="check-btn">
+                <span class="btn-label">测试列表接口</span>
+                <span class="btn-spinner" aria-hidden="true"></span>
+              </button>
+            </form>
+
+            <p class="form-note">
+              未登录时通常返回 <code>code=37</code>，这是预期结果。请先在 BOSS 窗口完成扫码登录，再重新检测。
+            </p>
+          </section>
+
+          <section class="card result-card" aria-live="polite">
+            <div class="card-head">
+              <div>
+                <h2>检测结果</h2>
+                <p class="card-sub">登录态、接口返回码与职位样本</p>
+              </div>
+              <span class="state-badge state-unknown" id="result-badge">未检测</span>
+            </div>
+
+            <div id="result-empty" class="empty-state">
+              <div class="empty-icon" aria-hidden="true">⌁</div>
+              <p>还没有检测记录。打开 BOSS 登录窗口并扫码登录后，点击“测试列表接口”。</p>
+            </div>
+
+            <div id="result-content" class="result-content hidden">
+              <div class="result-headline" id="result-headline"></div>
+              <p class="result-message" id="result-message"></p>
+              <div class="metric-grid">
+                <div class="metric">
+                  <span class="metric-label">返回码</span>
+                  <strong id="metric-code">—</strong>
+                </div>
+                <div class="metric">
+                  <span class="metric-label">职位数</span>
+                  <strong id="metric-count">—</strong>
+                </div>
+                <div class="metric">
+                  <span class="metric-label">耗时</span>
+                  <strong id="metric-latency">—</strong>
+                </div>
+                <div class="metric">
+                  <span class="metric-label">城市</span>
+                  <strong id="metric-city">—</strong>
+                </div>
+              </div>
+              <div class="sample-wrap hidden" id="sample-wrap">
+                <div class="sample-title">职位样本</div>
+                <div id="sample-list" class="sample-list"></div>
+              </div>
+              <div class="result-hint" id="result-hint"></div>
+            </div>
+          </section>
+        </section>
+
+        <aside class="side-col">
+          <section class="card status-card">
+            <div class="card-head">
+              <div>
+                <h2>连接状态</h2>
+                <p class="card-sub">每 2 秒自动刷新</p>
+              </div>
+              <span class="live-dot" aria-hidden="true"></span>
+            </div>
+            <div class="status-list">
+              <div class="status-row">
+                <span class="status-name">WebView2</span>
+                <span class="status-value" id="status-webview">检测中</span>
+              </div>
+              <div class="status-row">
+                <span class="status-name">CDP 通道</span>
+                <span class="status-value" id="status-cdp">检测中</span>
+              </div>
+              <div class="status-row">
+                <span class="status-name">BOSS 窗口</span>
+                <span class="status-value" id="status-boss-window">检测中</span>
+              </div>
+              <div class="status-row">
+                <span class="status-name">登录态</span>
+                <span class="status-value" id="status-login">未检测</span>
+              </div>
+              <div class="status-row">
+                <span class="status-name">SQLite</span>
+                <span class="status-value" id="status-db">检测中</span>
+              </div>
+            </div>
+            <div class="mini-meta">
+              <span id="cdp-port">CDP :—</span>
+              <span id="db-count">职位 0 条</span>
+            </div>
+          </section>
+
+          <section class="card action-card">
+            <h2>操作</h2>
+            <div class="action-stack">
+              <button type="button" class="btn btn-secondary" id="open-boss-btn">打开 BOSS 登录窗口</button>
+              <button type="button" class="btn btn-ghost" id="refresh-btn">刷新状态</button>
+              <button type="button" class="btn btn-ghost" id="open-data-btn">打开数据目录</button>
+              <button type="button" class="btn btn-danger-ghost" id="quit-btn">退出工具</button>
+            </div>
+            <p class="action-note">关闭控制台窗口会同时关闭工具；BOSS 窗口关闭后登录态仍保留在私有目录中。</p>
+          </section>
+
+          <section class="card log-card">
+            <div class="card-head">
+              <div>
+                <h2>运行日志</h2>
+                <p class="card-sub">仅保留本机最近事件</p>
+              </div>
+              <button type="button" class="text-btn" id="log-refresh">刷新</button>
+            </div>
+            <div class="log-list" id="log-list">
+              <div class="log-empty">等待事件…</div>
+            </div>
+          </section>
+        </aside>
+      </main>
+
+      <footer class="footer">
+        <span>只读采集 · 不自动打招呼 / 投递 / 发消息</span>
+        <span class="footer-sep">·</span>
+        <span>不采集招聘者或候选人个人信息</span>
+        <span class="footer-sep">·</span>
+        <span>遇到验证码 / 滑块请手动处理，工具会停止详情采集</span>
+      </footer>
+    </div>
+
+    <div class="toast hidden" id="toast" role="status"></div>
+    <script src="/app.js"></script>
+  </body>
+</html>

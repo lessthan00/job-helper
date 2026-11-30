@@ -1,0 +1,371 @@
+'use strict';
+
+const { spawn } = require('node:child_process');
+const { createUiServer } = require('./ui_server');
+const { BossSession } = require('./boss_session');
+const { detectWebView2Runtime, formatBytes } = require('./runtime_check');
+const { paths, ensureRuntimeDirs } = require('./paths');
+const { AppError } = require('./errors');
+const { releaseSingleInstance } = require('./single_instance');
+
+function waitForEvent(emitter, event, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      emitter.removeListener(event, onEvent);
+      reject(new AppError('WINDOW_READY_TIMEOUT', `等待窗口事件 ${event} 超时`));
+    }, timeoutMs);
+    function onEvent(...args) {
+      clearTimeout(timer);
+      resolve(args);
+    }
+    emitter.once(event, onEvent);
+  });
+}
+
+class Application {
+  constructor({ config, logger, db, WebView, app, cdp, token, instance }) {
+    this.config = config;
+    this.logger = logger;
+    this.db = db;
+    this.WebView = WebView;
+    this.webviewApp = app;
+    this.cdp = cdp;
+    this.token = token;
+    this.instance = instance;
+    this.session = new BossSession({ cdp, config, logger });
+    this.controlWindow = null;
+    this.bossWindow = null;
+    this.ui = null;
+    this.startedAt = new Date().toISOString();
+    this.shuttingDown = false;
+    this._cdpTimer = null;
+    this._cdpRefreshing = false;
+    this._cdpVersion = null;
+    this._cdpState = {
+      available: false,
+      port: cdp.port,
+      targetCount: 0,
+      bossTarget: null,
+      lastError: null,
+      checkedAt: null,
+    };
+  }
+
+  async start() {
+    ensureRuntimeDirs();
+    const runtime = detectWebView2Runtime();
+    if (!runtime.installed) {
+      throw new AppError(
+        'WEBVIEW2_MISSING',
+        '未检测到 Microsoft Edge WebView2 Runtime。Win11 通常自带；若被卸载，请安装 Evergreen Runtime 后重试。',
+        runtime,
+      );
+    }
+    this.runtime = runtime;
+
+    this.ui = await createUiServer({
+      uiDir: paths.uiDir,
+      token: this.token,
+      logger: this.logger,
+      handlers: {
+        status: () => this.getStatus(),
+        openBossWindow: () => this.openBossWindow(),
+        checkSession: (body) => this.checkSession(body),
+        openDataDir: () => this.openDataDir(),
+        quit: () => this.shutdown('ui-quit'),
+      },
+    });
+
+    this.controlWindow = this._createControlWindow();
+    await waitForEvent(this.controlWindow, 'ready', 20000);
+    this.logger.info('控制台窗口已就绪', { url: `http://127.0.0.1:${this.ui.port}/` });
+
+    this._startCdpMonitor();
+
+    if (this.config.app.openBossOnStart || this.config.app.autoOpenBossWindow) {
+      try {
+        await this.openBossWindow({ reason: 'startup' });
+      } catch (error) {
+        this.logger.warn('自动打开 BOSS 窗口失败，可在控制台手动打开', { error });
+      }
+    }
+
+    this.logger.info('应用启动完成', {
+      version: this.config.app.version,
+      port: this.ui.port,
+      webview2: runtime.version,
+      profile: paths.webviewProfileDir,
+    });
+    return { uiPort: this.ui.port, runtime };
+  }
+
+  _createControlWindow() {
+    const win = new this.WebView({
+      title: `${this.config.app.name} · 控制台`,
+      width: this.config.webview.controlWidth,
+      height: this.config.webview.controlHeight,
+      minWidth: 1040,
+      minHeight: 700,
+      url: this.ui.url,
+      userDataFolder: paths.webviewProfileDir,
+      devTools: this.config.webview.devTools,
+      backgroundColor: this.config.webview.backgroundColor,
+      center: true,
+      windowsHide: true,
+    });
+    win.on('error', (error) => {
+      this.logger.error('控制台窗口错误', { error });
+    });
+    win.on('closed', () => {
+      this.logger.info('控制台窗口已关闭');
+      this.controlWindow = null;
+      if (!this.shuttingDown) this.shutdown('control-window-closed');
+    });
+    win.show();
+    return win;
+  }
+
+  async openBossWindow({ reason = 'manual' } = {}) {
+    if (this.shuttingDown) {
+      throw new AppError('APP_SHUTTING_DOWN', '应用正在退出');
+    }
+    if (this.bossWindow && !this.bossWindow.isDestroyed()) {
+      this.bossWindow.show();
+      this.bossWindow.focus();
+      return {
+        created: false,
+        url: this.config.boss.loginUrl,
+        message: 'BOSS 窗口已在运行，请在该窗口内完成登录',
+      };
+    }
+
+    const win = new this.WebView({
+      title: 'BOSS直聘 · 登录与采集窗口',
+      width: this.config.webview.bossWidth,
+      height: this.config.webview.bossHeight,
+      minWidth: 1040,
+      minHeight: 700,
+      url: this.config.boss.loginUrl,
+      userDataFolder: paths.webviewProfileDir,
+      devTools: this.config.webview.devTools,
+      backgroundColor: '#ffffff',
+      center: true,
+      windowsHide: true,
+    });
+    win.on('error', (error) => {
+      this.logger.error('BOSS 窗口错误', { error });
+    });
+    win.on('closed', () => {
+      this.logger.info('BOSS 窗口已关闭');
+      this.bossWindow = null;
+      this._cdpState.bossTarget = null;
+    });
+    win.show();
+    this.bossWindow = win;
+    this.logger.info('BOSS 登录窗口已打开', { reason, url: this.config.boss.loginUrl });
+    return {
+      created: true,
+      url: this.config.boss.loginUrl,
+      message: '已打开独立 BOSS 窗口，请扫码登录；登录态只保存在工具的私有 WebView2 目录',
+    };
+  }
+
+  _startCdpMonitor() {
+    this._refreshCdpState();
+    this.cdp
+      .waitForEndpoint({ timeoutMs: this.config.cdp.connectTimeoutMs })
+      .then((version) => {
+        this._cdpVersion = version;
+        this.logger.info('WebView2 CDP 调试端口已就绪', {
+          port: this.cdp.port,
+          browser: version.Browser,
+        });
+        return this._refreshCdpState();
+      })
+      .catch((error) => {
+        this._cdpState.available = false;
+        this._cdpState.lastError = error.message;
+        this.logger.error('CDP 调试端口不可用', { error });
+      });
+
+    this._cdpTimer = setInterval(() => {
+      this._refreshCdpState().catch(() => {});
+    }, 2500);
+    this._cdpTimer.unref?.();
+  }
+
+  async _refreshCdpState() {
+    if (this._cdpRefreshing || this.shuttingDown) return this._cdpState;
+    this._cdpRefreshing = true;
+    try {
+      const targets = await this.cdp.listTargets();
+      const bossTarget = targets.find((target) => this.cdp.isBossTarget(target)) || null;
+      this._cdpState = {
+        available: true,
+        port: this.cdp.port,
+        targetCount: targets.length,
+        bossTarget: bossTarget
+          ? { id: bossTarget.id, title: bossTarget.title, url: bossTarget.url }
+          : null,
+        lastError: null,
+        checkedAt: new Date().toISOString(),
+        version: this._cdpVersion,
+      };
+    } catch (error) {
+      this._cdpState = {
+        ...this._cdpState,
+        available: false,
+        lastError: error.message,
+        checkedAt: new Date().toISOString(),
+      };
+    } finally {
+      this._cdpRefreshing = false;
+    }
+    return this._cdpState;
+  }
+
+  async getStatus() {
+    let dbStats = null;
+    let dbError = null;
+    try {
+      dbStats = this.db.stats();
+    } catch (error) {
+      dbError = error.message;
+    }
+
+    return {
+      app: {
+        name: this.config.app.name,
+        version: this.config.app.version,
+        startedAt: this.startedAt,
+        pid: process.pid,
+        mode: process.pkg ? 'packaged' : 'source',
+      },
+      runtime: {
+        webview2: this.runtime,
+        node: process.versions.node,
+        sqlite: process.versions.sqlite || null,
+        platform: `${process.platform}-${process.arch}`,
+      },
+      cdp: this._cdpState,
+      boss: {
+        windowOpen: Boolean(this.bossWindow && !this.bossWindow.isDestroyed()),
+        loginState: this.session.lastCheck
+          ? {
+              state: this.session.lastCheck.state,
+              code: this.session.lastCheck.code,
+              message: this.session.lastCheck.message,
+              checkedAt: this.session.lastCheck.checkedAt,
+              jobCount:
+                this.session.lastCheck.total ??
+                this.session.lastCheck.jobCount ??
+                null,
+            }
+          : { state: 'unknown', message: '尚未检测' },
+      },
+      db: {
+        path: paths.dbPath,
+        ready: !dbError,
+        error: dbError,
+        ...(dbStats || {}),
+      },
+      storage: {
+        home: paths.home,
+        profile: paths.webviewProfileDir,
+        exports: paths.exportsDir,
+        db: paths.dbPath,
+        dbSize: this._safeFileSize(paths.dbPath),
+        dbSizeText: formatBytes(this._safeFileSize(paths.dbPath)),
+      },
+      limits: {
+        maxPages: this.config.boss.maxPages,
+        defaultPages: this.config.boss.defaultPages,
+        pageSize: this.config.boss.pageSize,
+        listMinDelayMs: this.config.rateLimit.listMinDelayMs,
+        detailMinDelayMs: this.config.rateLimit.detailMinDelayMs,
+        detailMaxDelayMs: this.config.rateLimit.detailMaxDelayMs,
+        maxDetailRequestsPerRun: this.config.rateLimit.maxDetailRequestsPerRun,
+        hardExportBytes: this.config.export.hardLimitBytes,
+      },
+      ui: {
+        port: this.ui?.port ?? null,
+        pollIntervalMs: this.config.ui.pollIntervalMs,
+      },
+      logs: this.logger.recent.slice(-this.config.ui.maxRecentLogs),
+    };
+  }
+
+  _safeFileSize(filePath) {
+    try {
+      return require('node:fs').statSync(filePath).size;
+    } catch {
+      return 0;
+    }
+  }
+
+  async checkSession(body = {}) {
+    const keyword = String(body.keyword ?? '').trim().slice(0, 100);
+    const city = String(body.city ?? '').trim().slice(0, 50);
+    const page = Number(body.page ?? 1);
+    if (!city) {
+      throw new AppError('CITY_REQUIRED', '城市为必填项');
+    }
+    if (!Number.isInteger(page) || page < 1) {
+      throw new AppError('PAGE_INVALID', '页码必须是大于 0 的整数');
+    }
+
+    let result = await this.session.check({ keyword, city, page });
+    if (result.state === 'no_window') {
+      await this.openBossWindow({ reason: 'session-check' });
+      result = {
+        ...result,
+        message: '已打开 BOSS 登录窗口，请扫码登录后再点一次“测试列表接口”',
+      };
+    }
+    if (result.state === 'login_required') {
+      this.logger.warn('检测到登录态失效（code=37 或 HTTP 401/403），已暂停，不自动重试', {
+        code: result.code,
+      });
+    }
+    return result;
+  }
+
+  openDataDir() {
+    const target = paths.home;
+    const child = spawn('explorer.exe', [target], {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true,
+    });
+    child.unref();
+    this.logger.info('打开数据目录', { path: target });
+    return { path: target };
+  }
+
+  async shutdown(reason = 'unknown') {
+    if (this.shuttingDown) return;
+    this.shuttingDown = true;
+    this.logger.info('应用开始退出', { reason });
+
+    if (this._cdpTimer) clearInterval(this._cdpTimer);
+    try { await this.cdp.close(); } catch { /* ignore */ }
+    try { await this.ui?.close(); } catch { /* ignore */ }
+
+    for (const win of [this.controlWindow, this.bossWindow]) {
+      try {
+        if (win && !win.isDestroyed()) win.close({ force: true });
+      } catch { /* ignore */ }
+    }
+    try { this.db.close(); } catch { /* ignore */ }
+    try {
+      if (this.instance?.acquired) {
+        releaseSingleInstance({ lockPath: paths.lockPath, runtimePath: paths.runtimePath });
+      }
+    } catch { /* ignore */ }
+
+    this.logger.info('应用已退出');
+    setTimeout(() => process.exit(0), 250).unref?.();
+  }
+}
+
+module.exports = { Application };
