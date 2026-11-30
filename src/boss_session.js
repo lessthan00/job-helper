@@ -7,10 +7,7 @@ const {
   resolveCity,
 } = require('./boss_api');
 const { BossPageNotReadyError, CdpError } = require('./errors');
-
-function nowIso() {
-  return new Date().toISOString();
-}
+const { nowIso } = require('./time');
 
 class BossSession {
   constructor({ cdp, config, logger }) {

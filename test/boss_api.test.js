@@ -9,6 +9,8 @@ const {
   classifyListPayload,
   mapJobListItem,
   isLikelyHtml,
+  parseSalaryRange,
+  salaryMatchesFilter,
 } = require('../src/boss_api');
 
 test('resolveCity：中文城市名与 9 位城市码', () => {
@@ -110,4 +112,30 @@ test('isLikelyHtml：识别登录/验证页', () => {
   assert.equal(isLikelyHtml('<!doctype html><html></html>'), true);
   assert.equal(isLikelyHtml('  <html><body>验证</body></html>'), true);
   assert.equal(isLikelyHtml('{"code":0}'), false);
+});
+
+test('parseSalaryRange：K/万/元/天/面议', () => {
+  assert.deepEqual(
+    { minK: parseSalaryRange('25-40K·14薪').minK, maxK: parseSalaryRange('25-40K·14薪').maxK },
+    { minK: 25, maxK: 40 },
+  );
+  assert.deepEqual(
+    { minK: parseSalaryRange('15K-20K').minK, maxK: parseSalaryRange('15K-20K').maxK },
+    { minK: 15, maxK: 20 },
+  );
+  const yearly = parseSalaryRange('20-30万/年');
+  assert.equal(yearly.minK, 16.7);
+  assert.equal(yearly.maxK, 25);
+  const daily = parseSalaryRange('1000-2000元/天');
+  assert.equal(daily.minK, 21.8);
+  assert.equal(daily.maxK, 43.5);
+  assert.equal(parseSalaryRange('面议'), null);
+});
+
+test('salaryMatchesFilter：区间重叠判断', () => {
+  assert.equal(salaryMatchesFilter('25-40K·14薪', '20-30'), true);
+  assert.equal(salaryMatchesFilter('25-40K·14薪', '30-50'), true);
+  assert.equal(salaryMatchesFilter('15-20K', '30-50'), false);
+  assert.equal(salaryMatchesFilter('面议', '30-50'), false);
+  assert.equal(salaryMatchesFilter('25-40K', ''), true);
 });

@@ -3,6 +3,9 @@
 const { spawn } = require('node:child_process');
 const { createUiServer } = require('./ui_server');
 const { BossSession } = require('./boss_session');
+const { BasicCollector } = require('./collector_basic');
+const { queryJobs } = require('./job_query');
+const { resolveCity } = require('./boss_api');
 const { detectWebView2Runtime, formatBytes } = require('./runtime_check');
 const { paths, ensureRuntimeDirs } = require('./paths');
 const { AppError } = require('./errors');
@@ -33,6 +36,8 @@ class Application {
     this.token = token;
     this.instance = instance;
     this.session = new BossSession({ cdp, config, logger });
+    this.collector = new BasicCollector({ cdp, config, db, logger });
+    this.collection = null;
     this.controlWindow = null;
     this.bossWindow = null;
     this.ui = null;
@@ -71,6 +76,9 @@ class Application {
         status: () => this.getStatus(),
         openBossWindow: () => this.openBossWindow(),
         checkSession: (body) => this.checkSession(body),
+        startCollection: (body) => this.startCollection(body),
+        cancelCollection: () => this.cancelCollection(),
+        getJobs: (query) => this.getJobs(query),
         openDataDir: () => this.openDataDir(),
         quit: () => this.shutdown('ui-quit'),
       },
@@ -248,6 +256,7 @@ class Application {
         platform: `${process.platform}-${process.arch}`,
       },
       cdp: this._cdpState,
+      collection: this.collection,
       boss: {
         windowOpen: Boolean(this.bossWindow && !this.bossWindow.isDestroyed()),
         loginState: this.session.lastCheck
@@ -330,6 +339,127 @@ class Application {
     return result;
   }
 
+  async startCollection(body = {}) {
+    if (
+      this.collection &&
+      ['starting', 'running', 'waiting', 'cancelling'].includes(this.collection.state)
+    ) {
+      throw new AppError('COLLECT_RUNNING', '已有采集任务在运行，请等待完成或先停止');
+    }
+
+    const city = String(body.city ?? '').trim();
+    const keyword = String(body.keyword ?? '').trim().slice(0, 100);
+    const pages = Math.max(
+      1,
+      Math.min(
+        Number.isInteger(Number(body.pages)) ? Number(body.pages) : this.config.boss.defaultPages,
+        this.config.boss.maxPages,
+      ),
+    );
+    const cityInfo = resolveCity(city);
+
+    const target = await this.session.findTarget();
+    if (!target) {
+      await this.openBossWindow({ reason: 'collect' });
+      throw new AppError(
+        'BOSS_WINDOW_REQUIRED',
+        '已打开 BOSS 登录窗口，请先扫码登录，再回来点击“开始采集”',
+      );
+    }
+
+    this.collection = {
+      id: null,
+      state: 'starting',
+      city: cityInfo.name,
+      cityCode: cityInfo.code,
+      keyword,
+      pagesRequested: pages,
+      pagesDone: 0,
+      currentPage: 1,
+      requests: 0,
+      seen: 0,
+      inserted: 0,
+      updated: 0,
+      hasMore: true,
+      code: null,
+      message: '准备采集…',
+      startedAt: new Date().toISOString(),
+      finishedAt: null,
+    };
+    const placeholderId = `pending-${Date.now()}`;
+    this.collection.id = placeholderId;
+
+    this.collector
+      .run({
+        city,
+        keyword,
+        pages,
+        onProgress: (snapshot) => {
+          if (!this.collection || this.collection.id === placeholderId || this.collection.id === snapshot.id) {
+            this.collection = snapshot;
+          }
+          this._syncLoginFromCollection(snapshot);
+        },
+      })
+      .then((final) => {
+        this.collection = final;
+      })
+      .catch((error) => {
+        this.logger.error('采集任务异常结束', { error });
+        this.collection = {
+          ...(this.collection || {}),
+          state: 'error',
+          message: error.message || '采集异常结束',
+          finishedAt: new Date().toISOString(),
+        };
+      });
+
+    return this.collection;
+  }
+
+  _syncLoginFromCollection(collection) {
+    if (!collection || !collection.finishedAt) return;
+    if (
+      !['completed', 'login_required', 'risk_control', 'challenge'].includes(collection.state)
+    ) {
+      return;
+    }
+    this.session.lastCheck = {
+      state: collection.state === 'completed' ? 'logged_in' : collection.state,
+      code: collection.code,
+      message: collection.message,
+      checkedAt: collection.finishedAt,
+      total: collection.seen,
+    };
+  }
+
+  cancelCollection() {
+    if (!this.collection || !['starting', 'running', 'waiting'].includes(this.collection.state)) {
+      throw new AppError('NO_ACTIVE_COLLECTION', '当前没有正在运行的采集任务');
+    }
+    this.collector.cancel();
+    this.collection = {
+      ...this.collection,
+      state: 'cancelling',
+      message: '正在停止采集…',
+    };
+    return this.collection;
+  }
+
+  async getJobs(query = {}) {
+    return queryJobs({
+      database: this.db,
+      city: query.city || '',
+      keyword: query.keyword || '',
+      company: query.company || '',
+      salary: query.salary || '',
+      experience: query.experience || '',
+      degree: query.degree || '',
+      page: query.page || 1,
+      pageSize: query.pageSize || 50,
+    });
+  }
+
   openDataDir() {
     const target = paths.home;
     const child = spawn('explorer.exe', [target], {
@@ -348,6 +478,7 @@ class Application {
     this.logger.info('应用开始退出', { reason });
 
     if (this._cdpTimer) clearInterval(this._cdpTimer);
+    try { this.collector.cancel(); } catch { /* ignore */ }
     try { await this.cdp.close(); } catch { /* ignore */ }
     try { await this.ui?.close(); } catch { /* ignore */ }
 

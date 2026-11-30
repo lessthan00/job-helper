@@ -200,6 +200,59 @@ function isLikelyHtml(textValue) {
   return value.startsWith('<!doctype html') || value.startsWith('<html') || value.includes('<body');
 }
 
+/**
+ * 把 BOSS 的 salaryDesc 解析成“月薪 K”区间，用于本地筛选。
+ * 支持：25-40K·14薪、15K-20K、20-30万/年、1000-2000元/天、面议。
+ * 只用于筛选，不改变原始 salary_desc；日薪按 21.75 个工作日折算。
+ */
+function parseSalaryRange(salaryDesc) {
+  const raw = String(salaryDesc || '').replace(/\s+/g, '');
+  if (!raw || /面议|保密|薪资面议/.test(raw)) return null;
+
+  const numbers = raw.match(/\d+(?:\.\d+)?/g);
+  if (!numbers || numbers.length === 0) return null;
+  const first = Number(numbers[0]);
+  const second = Number(numbers[1] ?? numbers[0]);
+  if (!Number.isFinite(first) || !Number.isFinite(second)) return null;
+  if (first <= 0 || second <= 0) return null;
+
+  let factor = 1; // 默认按 K/月
+  const lower = raw.toLowerCase();
+  if (lower.includes('万')) {
+    factor = 10; // 万/月 -> K/月
+  } else if (lower.includes('元')) {
+    factor = 0.001; // 元 -> K
+  }
+  if (lower.includes('/天') || lower.includes('元/天') || lower.includes('元／天')) {
+    factor *= 21.75;
+  } else if (lower.includes('/年') || lower.includes('元/年') || lower.includes('万/年')) {
+    factor /= 12;
+  }
+
+  const minK = Math.min(first, second) * factor;
+  const maxK = Math.max(first, second) * factor;
+  return {
+    minK: Math.round(minK * 10) / 10,
+    maxK: Math.round(maxK * 10) / 10,
+    raw,
+  };
+}
+
+/**
+ * salaryFilter 形如 "20-30" / "50-999"，单位 K/月。
+ * 返回 true 表示职位薪资区间与筛选区间有重叠。
+ */
+function salaryMatchesFilter(salaryDesc, salaryFilter) {
+  if (!salaryFilter) return true;
+  const match = String(salaryFilter).match(/^(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)$/);
+  if (!match) return true;
+  const filterMin = Number(match[1]);
+  const filterMax = Number(match[2]);
+  const job = parseSalaryRange(salaryDesc);
+  if (!job) return false;
+  return job.maxK >= filterMin && job.minK <= filterMax;
+}
+
 module.exports = {
   loadCityCodes,
   resolveCity,
@@ -208,4 +261,6 @@ module.exports = {
   mapJobListItem,
   isLikelyHtml,
   messageLooksLikeRisk,
+  parseSalaryRange,
+  salaryMatchesFilter,
 };

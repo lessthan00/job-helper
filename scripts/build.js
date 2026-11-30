@@ -76,13 +76,6 @@ function setWindowsGuiSubsystem(exePath) {
   }
 }
 
-function copyDocs() {
-  for (const file of ['README.md']) {
-    const src = path.join(root, file);
-    if (fs.existsSync(src)) fs.copyFileSync(src, path.join(dist, file));
-  }
-}
-
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, {
     cwd: root,
@@ -100,7 +93,7 @@ function makeZip() {
   try { fs.unlinkSync(zipPath); } catch { /* ignore */ }
   const result = spawnSync(
     'tar.exe',
-    ['-a', '-c', '-f', zipPath, '-C', dist, 'BossJobHelper.exe', 'native', 'README.md'],
+    ['-a', '-c', '-f', zipPath, '-C', dist, 'BossJobHelper.exe', 'native'],
     { cwd: root, encoding: 'utf8', windowsHide: true },
   );
   if (result.status !== 0) {
@@ -112,8 +105,8 @@ function makeZip() {
 
 function main() {
   fs.mkdirSync(dist, { recursive: true });
+  try { fs.unlinkSync(path.join(dist, 'README.md')); } catch { /* ignore */ }
   copyNative();
-  copyDocs();
 
   if (dirOnly) {
     process.stdout.write(`已准备 dist/native（${formatBytes(fs.statSync(path.join(nativeDir, 'webview2-host.exe')).size)} host）\n`);

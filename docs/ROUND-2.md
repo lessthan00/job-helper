@@ -1,0 +1,93 @@
+# Round 2 验收记录
+
+日期：2026-12-01（Asia/Shanghai）
+环境：Windows 11 x64，Node v24.16.0，WebView2 158.0.4370.45
+
+## 目标对照
+
+| 目标 | 结果 | 证据 |
+|---|---|---|
+| 阶段一列表采集 | 通过 | `BasicCollector.run`，1–3 页，页间 ≥2 秒 |
+| SQLite `job_id` 去重 | 通过 | `ON CONFLICT(job_id)` upsert |
+| `first_seen_at` / `last_checked_at` | 通过 | 更新时保留 first_seen，只刷新 last_checked |
+| `raw_json` 隐私白名单 | 通过 | 不含 bossName / bossTitle / encryptBossId |
+| 登录/风控停止 | 通过 | 37/35 立即停止，不重试 |
+| 本地筛选 | 通过 | 关键词、公司、薪资、经验、学历 |
+| 分页 | 通过 | 50 条/页，前后翻页 |
+| 勾选 | 通过 | 跨页保留；Round 3 才补详情 |
+| UI 进度 | 通过 | 页数/请求/新增/更新/进度条/消息 |
+| 延迟/页数上限 | 通过 | `max(2000, listMinDelayMs)`，`min(input, maxPages)` |
+| 打包版运行 | 通过 | `v0.2.0`，`mode: packaged`，2 targets，CDP 可用 |
+
+## API
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/api/collect/start` | 启动阶段一；202 返回任务快照 |
+| POST | `/api/collect/cancel` | 停止当前采集 |
+| GET | `/api/jobs` | 本地筛选/分页 |
+| GET | `/api/status` | 包含 `collection` 状态 |
+
+## 实测
+
+### 未登录环境
+
+从 UI 点击“开始采集”：
+
+```text
+state: login_required / risk_control
+code: 37 / 35
+requests: 1
+pagesDone: 0
+inserted: 0
+updated: 0
+```
+
+UI 正确显示“需要登录”或“触发风控”，并同步更新侧栏登录态。
+
+### Mock `code=0` 成功路径
+
+用 mock CDP 返回一页职位，验证：
+
+- `state=completed`；
+- `pagesDone=1`；
+- `requests=1`；
+- `inserted=1`；
+- `raw_json` 不含招聘者字段；
+- 第二次运行同一 `job_id` 时 `updated` 增加，`first_seen_at` 不变，`detail_fetched` 保留。
+
+### UI 演示数据
+
+用 3 条演示数据验证：
+
+- 薪资 `10-20K` 筛选后 1 条；
+- 勾选 2 条后“已选 2 条”且“下一步”启用；
+- 分页、空状态、汇总 chips 正常；
+- 截图见 `docs/assets/round2-ui-table.png`。
+
+> 演示数据不是 BOSS 真实职位；仅用于 UI 验收。
+
+## 截图
+
+### 采集页
+
+![采集页](assets/round2-ui.png)
+
+### 登录/风控停止
+
+![风控停止](assets/round2-collect-risk.png)
+
+### 本地职位与筛选
+
+![本地职位](assets/round2-ui-table.png)
+
+## 未完成/待确认
+
+1. 真实扫码登录后的 `code=0` 仍未验证（需要你本人扫码）。
+2. 登录后若仍持续 37/35，需要决定是否启用“被动旁听”兼容模式。
+3. 详情补全、按城市导出、80MB 拆分属于 Round 3–4。
+4. 安装包/图标/版本资源属于 Round 5。
+
+## 结论
+
+Round 2 的采集、写库、筛选和勾选链路已可运行；真实 BOSS 的成功响应仍需登录后验证。项目可以进入 Round 3，但建议先做一次真实登录的 code=0 验证。

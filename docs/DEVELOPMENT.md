@@ -209,11 +209,11 @@ UI 归类为“触发风控”并停止。`code=35` 已加入 `classifyListPaylo
 
 | 文件 | 体积 |
 |---|---|
-| `BossJobHelper.exe` | 57 MB / 59,814,314 bytes |
+| `BossJobHelper.exe` | 57 MB / 59,840,424 bytes |
 | `native/webview2-host.exe` | 3.1 MB |
 | `native/WebView2Loader.dll` | 161 KB |
-| 解压后合计 | 60 MB / 63,230,933 bytes |
-| portable zip | 23 MB / 24,523,710 bytes |
+| 解压后合计 | 60 MB / 63,257,043 bytes |
+| portable zip | 23 MB / 24,540,953 bytes |
 
 打包后自动执行 `BossJobHelper.exe --self-test`，验证了快照内 UI/config/schema、`node:sqlite`、native host 和 WebView2 Runtime。实际启动打包版验证：`mode: packaged`，两个 target、CDP 可用、无令牌请求返回 403、退出后 host/CDP 清理。
 
@@ -228,7 +228,7 @@ UI 归类为“触发风控”并停止。`code=35` 已加入 `classifyListPaylo
 5. 安装包（NSIS）未做，Round 5 完成；
 6. 图标/版本资源未写入 exe，Round 5 打磨。
 
-### 下一轮（Round 2）计划
+### Round 2 计划（已完成）
 
 - `collector_basic.js`：按城市/关键词采集前 N 页（默认 3）；
 - 列表间隔 ≥ 2 秒，页数上限 3；
@@ -236,3 +236,57 @@ UI 归类为“触发风控”并停止。`code=35` 已加入 `classifyListPaylo
 - UI 列表 + 薪资/经验/学历/公司名筛选；
 - 不自动进入详情，必须用户勾选/确认；
 - 用真实登录响应确认 `code=0` 字段，再决定是否需要被动旁听兼容模式。
+
+---
+
+## Round 2 · 阶段一列表采集（2026-12-01）
+
+### 实现
+
+| 文件 | 作用 |
+|---|---|
+| `src/collector_basic.js` | 列表分页、2 秒间隔、37/35 停止、SQLite upsert、隐私白名单 |
+| `src/job_query.js` | 城市/关键词/公司/薪资/经验/学历筛选 + 分页 |
+| `src/time.js` | 本地时区 ISO-8601 |
+| `src/app.js` | 采集任务状态、取消、`/api/collect/*`、`/api/jobs` |
+| `src/ui_server.js` | 新增采集/取消/职位列表路由，400/409 错误码 |
+| `ui/` | 采集页、进度、筛选表格、勾选、分页、诊断 tab |
+
+### 关键决策
+
+1. **`raw_json` 白名单**：只保留岗位字段（`encryptJobId`、`jobName`、`brandName` 等），明确不落 `bossName`、`bossTitle`、`encryptBossId`。这是合规硬约束，不因为“原始 JSON 方便”而放松。
+2. **薪资筛选在 Node 侧做区间重叠**，不在 schema 加冗余列。`salary_desc` 支持 `25-40K`、`20-30万/年`、`1000-2000元/天`、面议；日薪按 21.75 天/月折算。
+3. **勾选只保存在前端内存**，不写库；Round 3 再决定“按勾选补详情”的持久化方式。
+4. **页数上限双重钳制**：UI 只给 1–3 页，`BasicCollector` 再 `min(input, config.maxPages)`。
+5. **37/35 立即停止**：不重试、不刷新 token、不切账号。停止后已写入的页保留，未完成页不写。
+6. **诊断 tab 保留**：Round 1 的接口体检没有被采集 UI 挤掉，出问题时仍可单独测 1 次请求。
+
+### 测试
+
+```text
+npm test
+tests 20 / pass 19 / fail 0 / skipped 1（真实 CDP 集成默认跳过）
+```
+
+新增测试：
+
+- `parseSalaryRange` / `salaryMatchesFilter`；
+- `sanitizeRaw` 不含招聘者字段；
+- `_upsertJobs` 新增/更新/保留 first_seen/detail_fetched；
+- `BasicCollector.run` mock `code=0` 成功写入；
+- `BasicCollector.run` mock `code=37` 停止且不写库；
+- `queryJobs` 城市/公司/薪资/经验/学历/分页。
+
+### 实测
+
+- 未登录从 UI 启动采集：`requests=1`，`state=login_required/risk_control`，停止；侧栏登录态同步。
+- 3 条演示数据：薪资 10–20K 筛选后 1 条；勾选 2 条；下一步按钮启用；分页正常。
+- 真实登录后的 `code=0`  **仍未验证**，需要扫码。
+
+### 遗留
+
+1. 登录后 `code=0` 验证；
+2. 若 37/35 持续，被动旁听兼容模式需要确认；
+3. 详情/导出 Round 3–4；
+4. 安装包/图标 Round 5；
+5. 采集请求次数 UI 已显示，详情请求上限 Round 3 实现。

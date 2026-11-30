@@ -159,6 +159,34 @@ function createUiServer({ uiDir, token, handlers, logger }) {
         return;
       }
 
+      if (req.method === 'POST' && pathname === '/api/collect/start') {
+        const body = await readJson(req);
+        const data = await handlers.startCollection(body);
+        sendJson(res, 202, { ok: true, data });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/collect/cancel') {
+        const data = await handlers.cancelCollection();
+        sendJson(res, 200, { ok: true, data });
+        return;
+      }
+
+      if (req.method === 'GET' && pathname === '/api/jobs') {
+        const data = await handlers.getJobs({
+          city: requestUrl.searchParams.get('city') || '',
+          keyword: requestUrl.searchParams.get('keyword') || '',
+          company: requestUrl.searchParams.get('company') || '',
+          salary: requestUrl.searchParams.get('salary') || '',
+          experience: requestUrl.searchParams.get('experience') || '',
+          degree: requestUrl.searchParams.get('degree') || '',
+          page: requestUrl.searchParams.get('page') || 1,
+          pageSize: requestUrl.searchParams.get('pageSize') || 50,
+        });
+        sendJson(res, 200, { ok: true, data });
+        return;
+      }
+
       if (req.method === 'POST' && pathname === '/api/app/open-data-dir') {
         const data = await handlers.openDataDir();
         sendJson(res, 200, { ok: true, data });
@@ -173,7 +201,21 @@ function createUiServer({ uiDir, token, handlers, logger }) {
 
       sendJson(res, 404, { ok: false, error: { code: 'NOT_FOUND', message: '接口不存在' } });
     } catch (error) {
-      const statusCode = error instanceof AppError && error.code === 'BODY_INVALID' ? 400 : 500;
+      const clientErrors = new Set([
+        'BODY_INVALID',
+        'CITY_REQUIRED',
+        'CITY_NOT_FOUND',
+        'PAGE_INVALID',
+        'PAGE_SIZE_INVALID',
+      ]);
+      const conflictErrors = new Set(['COLLECT_RUNNING', 'NO_ACTIVE_COLLECTION', 'BOSS_WINDOW_REQUIRED']);
+      const statusCode = error instanceof AppError
+        ? clientErrors.has(error.code)
+          ? 400
+          : conflictErrors.has(error.code)
+            ? 409
+            : 500
+        : 500;
       logger.warn('UI API 调用失败', { pathname, error });
       sendJson(res, statusCode, {
         ok: false,

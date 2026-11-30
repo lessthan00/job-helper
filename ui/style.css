@@ -239,6 +239,330 @@ code {
   background: var(--teal-soft);
 }
 
+.tabbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(255, 253, 248, 0.6);
+  width: fit-content;
+}
+
+.tab {
+  height: 34px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ink-soft);
+  cursor: pointer;
+  font-family: var(--font);
+  font-size: 12px;
+  font-weight: 600;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.tab:hover {
+  color: var(--teal);
+}
+
+.tab.is-active {
+  background: #fffdf8;
+  color: var(--teal-deep);
+  box-shadow: 0 3px 9px rgba(29, 41, 39, 0.08);
+}
+
+.tab-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.field-pages {
+  min-width: 86px;
+}
+
+.query-form .btn-stop {
+  width: auto;
+}
+
+.progress-track {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--paper-deep);
+}
+
+.progress-bar {
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--teal), #2fa79b);
+  transition: width 0.35s ease;
+}
+
+.metric-grid-compact {
+  margin-top: 14px;
+}
+
+.collect-message {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: #faf7f0;
+  color: var(--ink-soft);
+  font-size: 11.5px;
+  line-height: 1.65;
+}
+
+.filter-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.filter-form input,
+.filter-form select {
+  height: 36px;
+  min-width: 118px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.filter-form input {
+  flex: 1 1 150px;
+}
+
+.btn-filter {
+  width: auto;
+  height: 36px;
+  padding: 0 13px;
+  font-size: 12px;
+}
+
+.jobs-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-bottom: 10px;
+  min-height: 22px;
+}
+
+.summary-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: #f2eee5;
+  color: var(--ink-soft);
+  font-size: 10.5px;
+}
+
+.summary-chip strong {
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fffefb;
+}
+
+.jobs-table {
+  width: 100%;
+  min-width: 720px;
+  border-collapse: collapse;
+  font-size: 11.5px;
+}
+
+.jobs-table th {
+  padding: 10px 10px;
+  border-bottom: 1px solid var(--line);
+  background: #faf7f0;
+  color: var(--ink-faint);
+  font-size: 10.5px;
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.jobs-table td {
+  padding: 10px 10px;
+  border-bottom: 1px solid #f0ece2;
+  color: var(--ink-soft);
+  vertical-align: top;
+}
+
+.jobs-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.jobs-table tbody tr:hover {
+  background: #fbf8f1;
+}
+
+.jobs-table tbody tr.is-selected {
+  background: rgba(15, 118, 110, 0.055);
+}
+
+.col-check {
+  width: 34px;
+  text-align: center;
+}
+
+.jobs-table input[type="checkbox"] {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--teal);
+  cursor: pointer;
+}
+
+.job-title {
+  display: block;
+  max-width: 270px;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.job-company {
+  display: block;
+  max-width: 270px;
+  margin-top: 3px;
+  overflow: hidden;
+  color: var(--ink-faint);
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.job-salary {
+  color: var(--teal);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.job-tags {
+  color: var(--ink-soft);
+  font-size: 10.5px;
+  line-height: 1.65;
+  white-space: nowrap;
+}
+
+.job-date {
+  color: var(--ink-faint);
+  font-family: var(--mono);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.detail-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 21px;
+  padding: 0 7px;
+  border-radius: 5px;
+  background: #eeebe3;
+  color: var(--ink-faint);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.detail-pill.has-detail {
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.detail-pill.unavailable {
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  color: var(--ink-faint);
+  font-family: var(--mono);
+  font-size: 10.5px;
+}
+
+.pager-actions {
+  display: flex;
+  gap: 7px;
+}
+
+.btn-pager {
+  width: auto;
+  height: 30px;
+  padding: 0 11px;
+  font-size: 11px;
+}
+
+.selection-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-top: 13px;
+  padding: 12px 14px;
+  border: 1px solid rgba(15, 118, 110, 0.16);
+  border-radius: 10px;
+  background: var(--teal-soft);
+  color: var(--teal-deep);
+  font-size: 11.5px;
+}
+
+.selection-bar strong {
+  font-family: var(--mono);
+  font-size: 14px;
+}
+
+.btn-next {
+  width: auto;
+  height: 34px;
+  padding: 0 14px;
+  font-size: 11.5px;
+}
+
+.btn-next:disabled {
+  opacity: 0.5;
+}
+
+/* 这些规则放在按钮基础样式之后，避免 .btn-secondary/.btn-ghost 的 width:100% 覆盖 */
+.filter-form input {
+  width: auto;
+}
+
+.filter-form select {
+  width: auto;
+  flex: 0 1 132px;
+}
+
+.filter-form .btn-filter {
+  width: auto;
+}
+
+.pager-actions .btn-pager {
+  width: auto;
+}
+
 .card {
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -248,6 +572,9 @@ code {
 
 .query-card,
 .result-card,
+.collect-card,
+.progress-card,
+.jobs-card,
 .status-card,
 .action-card,
 .log-card {
@@ -290,6 +617,7 @@ code {
 
 .query-form {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   gap: 12px;
 }
@@ -879,5 +1207,34 @@ input[type="text"]:focus {
 
   .side-col {
     display: flex;
+  }
+
+  .tabbar {
+    width: 100%;
+  }
+
+  .tab {
+    flex: 1;
+    padding: 0 8px;
+    font-size: 11.5px;
+  }
+
+  .selection-bar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .btn-next {
+    width: 100%;
+  }
+
+  .pager {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .pager-actions .btn {
+    flex: 1;
   }
 }

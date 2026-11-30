@@ -7,12 +7,45 @@
   if (token) sessionStorage.setItem('boss-helper-token', token);
   if (location.search) history.replaceState({}, '', location.pathname);
 
+  const ACTIVE_COLLECTION_STATES = new Set(['starting', 'running', 'waiting', 'cancelling']);
+  const FINISHED_COLLECTION_STATES = new Set([
+    'completed',
+    'cancelled',
+    'login_required',
+    'risk_control',
+    'challenge',
+    'city_invalid',
+    'no_window',
+    'page_not_ready',
+    'cdp_error',
+    'network_error',
+    'invalid_response',
+    'api_error',
+    'error',
+  ]);
+
   const state = {
     token,
     status: null,
     pollTimer: null,
     checking: false,
+    tab: 'collect',
     toastTimer: null,
+    collection: null,
+    lastCollectionSignature: null,
+    jobs: [],
+    jobsMeta: null,
+    jobsLoading: false,
+    filters: {
+      city: '上海',
+      keyword: '',
+      company: '',
+      salary: '',
+      experience: '',
+      degree: '',
+    },
+    page: 1,
+    selected: new Set(),
   };
 
   const STATUS_TEXT = {
@@ -106,6 +139,26 @@
     },
   };
 
+  const COLLECTION_META = {
+    starting: { label: '启动中', badge: 'state-warn' },
+    running: { label: '采集中', badge: 'state-warn' },
+    waiting: { label: '等待中', badge: 'state-warn' },
+    cancelling: { label: '停止中', badge: 'state-warn' },
+    completed: { label: '已完成', badge: 'state-success' },
+    cancelled: { label: '已停止', badge: 'state-warn' },
+    login_required: { label: '需要登录', badge: 'state-warn' },
+    risk_control: { label: '触发风控', badge: 'state-error' },
+    challenge: { label: '需要验证', badge: 'state-error' },
+    city_invalid: { label: '城市无效', badge: 'state-error' },
+    no_window: { label: '窗口未打开', badge: 'state-warn' },
+    page_not_ready: { label: '页面未就绪', badge: 'state-warn' },
+    cdp_error: { label: 'CDP 异常', badge: 'state-error' },
+    network_error: { label: '请求失败', badge: 'state-error' },
+    invalid_response: { label: '响应异常', badge: 'state-error' },
+    api_error: { label: '接口报错', badge: 'state-error' },
+    error: { label: '采集失败', badge: 'state-error' },
+  };
+
   function showToast(message, isError = false) {
     const toast = $('toast');
     toast.textContent = message;
@@ -160,6 +213,18 @@
     }
   }
 
+  function formatDate(iso) {
+    if (!iso) return '—';
+    try {
+      return new Date(iso).toLocaleDateString('zh-CN', {
+        month: '2-digit',
+        day: '2-digit',
+      });
+    } catch {
+      return '—';
+    }
+  }
+
   function renderLogs(logs) {
     const list = $('log-list');
     list.textContent = '';
@@ -182,6 +247,48 @@
       item.append(time, text);
       list.appendChild(item);
     }
+  }
+
+  function renderCollection(collection) {
+    const c = collection || null;
+    state.collection = c;
+    const badge = $('collect-badge');
+    const bar = $('collect-bar');
+    const startBtn = $('collect-btn');
+    const stopBtn = $('stop-btn');
+    const active = Boolean(c && ACTIVE_COLLECTION_STATES.has(c.state));
+
+    if (!c) {
+      badge.textContent = '未开始';
+      badge.className = 'state-badge state-unknown';
+      $('collect-sub').textContent = '还没有开始采集';
+      $('collect-pages-done').textContent = '0 / 0';
+      $('collect-requests').textContent = '0';
+      $('collect-inserted').textContent = '0';
+      $('collect-updated').textContent = '0';
+      $('collect-message').textContent = '等待你输入城市和关键词。';
+      bar.style.width = '0%';
+    } else {
+      const meta = COLLECTION_META[c.state] || COLLECTION_META.error;
+      badge.textContent = meta.label;
+      badge.className = `state-badge ${meta.badge}`;
+      $('collect-sub').textContent = `${c.city || '—'} · ${c.keyword || '全部职位'} · ${c.pagesRequested || 0} 页`;
+      $('collect-pages-done').textContent = `${c.pagesDone || 0} / ${c.pagesRequested || 0}`;
+      $('collect-requests').textContent = String(c.requests || 0);
+      $('collect-inserted').textContent = String(c.inserted || 0);
+      $('collect-updated').textContent = String(c.updated || 0);
+      $('collect-message').textContent = c.message || '—';
+      const ratio = c.pagesRequested ? Math.min(1, (c.pagesDone || 0) / c.pagesRequested) : 0;
+      bar.style.width = `${Math.round(ratio * 100)}%`;
+    }
+
+    for (const id of ['collect-city', 'collect-keyword', 'collect-pages']) {
+      $(id).disabled = active;
+    }
+    startBtn.disabled = active;
+    startBtn.querySelector('.btn-label').textContent = active ? '采集中…' : '开始采集';
+    stopBtn.disabled = !active;
+    stopBtn.textContent = c?.state === 'cancelling' ? '停止中…' : '停止';
   }
 
   function renderStatus(data) {
@@ -209,6 +316,18 @@
     const loginMeta = STATUS_TEXT[login.state] || STATUS_TEXT.unknown;
     setStatusValue('status-login', loginMeta.text, loginMeta.cls);
 
+    const c = data.collection || null;
+    if (c) {
+      const cm = COLLECTION_META[c.state] || COLLECTION_META.error;
+      setStatusValue(
+        'status-collection',
+        cm.label,
+        c.state === 'completed' ? 'ok' : ['risk_control', 'error', 'cdp_error'].includes(c.state) ? 'bad' : 'warn',
+      );
+    } else {
+      setStatusValue('status-collection', '空闲', '');
+    }
+
     if (data.db?.ready) {
       setStatusValue('status-db', `就绪 · ${data.db.jobsBasic ?? 0} 条`, 'ok');
     } else {
@@ -218,8 +337,24 @@
     $('cdp-port').textContent = `CDP :${cdp.port ?? '—'}`;
     $('db-count').textContent = `职位 ${data.db?.jobsBasic ?? 0} 条 · 详情 ${data.db?.jobsDetail ?? 0} 条`;
 
+    renderCollection(c);
     renderLogs(data.logs);
-    schedulePoll(data.ui?.pollIntervalMs || 2000);
+
+    if (c && FINISHED_COLLECTION_STATES.has(c.state) && c.finishedAt) {
+      const signature = `${c.id}:${c.state}:${c.finishedAt}`;
+      if (state.lastCollectionSignature !== signature) {
+        state.lastCollectionSignature = signature;
+        state.filters.city = c.city || state.filters.city;
+        if (c.state === 'completed') {
+          loadJobs({ quiet: true });
+        }
+      }
+    }
+
+    const pollMs = c && ACTIVE_COLLECTION_STATES.has(c.state)
+      ? 1000
+      : (data.ui?.pollIntervalMs || 2000);
+    schedulePoll(pollMs);
   }
 
   function schedulePoll(intervalMs) {
@@ -251,6 +386,7 @@
     }
   }
 
+  // ---------------------------------------------------------------- diagnose
   function metric(id, value) {
     $(id).textContent = value === undefined || value === null || value === '' ? '—' : String(value);
   }
@@ -346,6 +482,274 @@
     }
   }
 
+  // ---------------------------------------------------------------- collect
+  async function loadJobs({ quiet = false } = {}) {
+    if (state.jobsLoading) return;
+    state.jobsLoading = true;
+    try {
+      const city = state.filters.city || $('collect-city').value.trim();
+      const params = new URLSearchParams({
+        city,
+        keyword: state.filters.keyword || '',
+        company: state.filters.company || '',
+        salary: state.filters.salary || '',
+        experience: state.filters.experience || '',
+        degree: state.filters.degree || '',
+        page: String(state.page),
+        pageSize: '50',
+      });
+      const data = await api(`/api/jobs?${params.toString()}`);
+      state.jobs = data.jobs || [];
+      state.jobsMeta = data;
+      state.page = data.page || 1;
+      renderJobs(data);
+      if (!quiet) showToast(`已加载 ${data.total} 条职位`);
+    } catch (error) {
+      if (!quiet) showToast(error.message, true);
+      state.jobs = [];
+      state.jobsMeta = null;
+      renderJobs(null);
+    } finally {
+      state.jobsLoading = false;
+    }
+  }
+
+  function makeCell(text, className) {
+    const td = document.createElement('td');
+    if (className) td.className = className;
+    td.textContent = text;
+    return td;
+  }
+
+  function renderJobs(data) {
+    const tbody = $('jobs-tbody');
+    tbody.textContent = '';
+    const empty = $('jobs-empty');
+    const summary = $('jobs-summary');
+    summary.textContent = '';
+
+    if (!data) {
+      empty.classList.remove('hidden');
+      $('page-info').textContent = '第 0 / 0 页';
+      $('prev-page').disabled = true;
+      $('next-page').disabled = true;
+      $('jobs-sub').textContent = '还没有加载职位';
+      updateSelection();
+      return;
+    }
+
+    $('jobs-sub').textContent = `${data.city || '全部城市'} · 筛选后 ${data.total} 条 / 本地 ${data.summary.all} 条`;
+    $('page-info').textContent = `第 ${data.page} / ${data.totalPages} 页 · 共 ${data.total} 条`;
+    $('prev-page').disabled = data.page <= 1;
+    $('next-page').disabled = data.page >= data.totalPages;
+
+    for (const [label, value] of [
+      ['本地职位', data.summary.all],
+      ['已补详情', data.summary.detailFetched],
+      ['不可用', data.summary.unavailable],
+    ]) {
+      const chip = document.createElement('span');
+      chip.className = 'summary-chip';
+      chip.append(`${label} `);
+      const strong = document.createElement('strong');
+      strong.textContent = String(value);
+      chip.appendChild(strong);
+      summary.appendChild(chip);
+    }
+
+    if (data.jobs.length === 0) {
+      empty.classList.remove('hidden');
+      empty.querySelector('p').textContent = data.summary.all === 0
+        ? '还没有本地职位。先在 BOSS 窗口扫码登录，然后开始采集。'
+        : '没有匹配当前筛选条件的职位，试试放宽条件。';
+      tbody.textContent = '';
+      updateSelection();
+      return;
+    }
+
+    empty.classList.add('hidden');
+    for (const job of data.jobs) {
+      const tr = document.createElement('tr');
+      tr.dataset.jobId = job.job_id;
+      if (state.selected.has(job.job_id)) tr.classList.add('is-selected');
+
+      const checkCell = document.createElement('td');
+      checkCell.className = 'col-check';
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.className = 'job-select';
+      checkbox.dataset.jobId = job.job_id;
+      checkbox.checked = state.selected.has(job.job_id);
+      checkbox.setAttribute('aria-label', `选择 ${job.job_name}`);
+      checkbox.addEventListener('change', () => {
+        if (checkbox.checked) state.selected.add(job.job_id);
+        else state.selected.delete(job.job_id);
+        tr.classList.toggle('is-selected', checkbox.checked);
+        updateSelection();
+      });
+      checkCell.appendChild(checkbox);
+      tr.appendChild(checkCell);
+
+      const titleCell = document.createElement('td');
+      const title = document.createElement('span');
+      title.className = 'job-title';
+      title.textContent = job.job_name || '(未命名职位)';
+      title.title = job.job_name || '';
+      const company = document.createElement('span');
+      company.className = 'job-company';
+      company.textContent = job.company_name || '—';
+      titleCell.append(title, company);
+      tr.appendChild(titleCell);
+
+      tr.appendChild(makeCell(job.salary || '面议', 'job-salary'));
+      tr.appendChild(makeCell(`${job.experience || '不限'} · ${job.degree || '不限'}`, 'job-tags'));
+      tr.appendChild(makeCell(job.city || '—', 'job-tags'));
+
+      const dateCell = document.createElement('td');
+      const date = document.createElement('span');
+      date.className = 'job-date';
+      date.textContent = formatDate(job.first_seen_at);
+      date.title = job.first_seen_at || '';
+      dateCell.appendChild(date);
+      tr.appendChild(dateCell);
+
+      const detailCell = document.createElement('td');
+      const pill = document.createElement('span');
+      if (job.unavailable) {
+        pill.className = 'detail-pill unavailable';
+        pill.textContent = '不可用';
+      } else if (job.detail_fetched) {
+        pill.className = 'detail-pill has-detail';
+        pill.textContent = '已补全';
+      } else {
+        pill.className = 'detail-pill';
+        pill.textContent = '未补全';
+      }
+      detailCell.appendChild(pill);
+      tr.appendChild(detailCell);
+
+      tbody.appendChild(tr);
+    }
+    updateSelection();
+  }
+
+  function updateSelection() {
+    $('selected-count').textContent = String(state.selected.size);
+    $('detail-next').disabled = state.selected.size === 0;
+
+    const visible = state.jobs.map((job) => job.job_id);
+    const selectedVisible = visible.filter((id) => state.selected.has(id));
+    const selectAll = $('select-all');
+    selectAll.checked = visible.length > 0 && selectedVisible.length === visible.length;
+    selectAll.indeterminate = selectedVisible.length > 0 && selectedVisible.length < visible.length;
+  }
+
+  async function startCollection(event) {
+    event.preventDefault();
+    if (state.collection && ACTIVE_COLLECTION_STATES.has(state.collection.state)) return;
+
+    const city = $('collect-city').value.trim();
+    const keyword = $('collect-keyword').value.trim();
+    const pages = Number($('collect-pages').value);
+    if (!city) {
+      showToast('城市为必填项', true);
+      return;
+    }
+
+    const button = $('collect-btn');
+    button.disabled = true;
+    button.classList.add('is-loading');
+    button.querySelector('.btn-label').textContent = '启动中…';
+
+    try {
+      const collection = await api('/api/collect/start', {
+        method: 'POST',
+        body: { city, keyword, pages },
+      });
+      state.collection = collection;
+      state.lastCollectionSignature = null;
+      state.filters.city = city;
+      state.selected.clear();
+      state.page = 1;
+      renderCollection(collection);
+      showToast('采集已启动，请保持 BOSS 窗口可见');
+      refreshStatus({ quiet: true });
+    } catch (error) {
+      showToast(error.message, true);
+      renderCollection(state.collection);
+    } finally {
+      button.classList.remove('is-loading');
+      if (!state.collection || !ACTIVE_COLLECTION_STATES.has(state.collection.state)) {
+        button.disabled = false;
+        button.querySelector('.btn-label').textContent = '开始采集';
+      }
+    }
+  }
+
+  async function stopCollection() {
+    try {
+      const collection = await api('/api/collect/cancel', { method: 'POST' });
+      state.collection = collection;
+      renderCollection(collection);
+      showToast('正在停止采集…');
+    } catch (error) {
+      showToast(error.message, true);
+    }
+  }
+
+  function applyFilters(event) {
+    event.preventDefault();
+    state.filters = {
+      city: $('collect-city').value.trim(),
+      keyword: $('filter-keyword').value.trim(),
+      company: $('filter-company').value.trim(),
+      salary: $('filter-salary').value,
+      experience: $('filter-experience').value,
+      degree: $('filter-degree').value,
+    };
+    state.page = 1;
+    loadJobs();
+  }
+
+  function resetFilters() {
+    $('filter-keyword').value = '';
+    $('filter-company').value = '';
+    $('filter-salary').value = '';
+    $('filter-experience').value = '';
+    $('filter-degree').value = '';
+    state.filters = {
+      city: $('collect-city').value.trim(),
+      keyword: '',
+      company: '',
+      salary: '',
+      experience: '',
+      degree: '',
+    };
+    state.page = 1;
+    loadJobs();
+  }
+
+  function changePage(delta) {
+    if (!state.jobsMeta) return;
+    const next = state.page + delta;
+    if (next < 1 || next > state.jobsMeta.totalPages) return;
+    state.page = next;
+    loadJobs();
+  }
+
+  function setTab(tab) {
+    state.tab = tab;
+    for (const key of ['collect', 'diagnose']) {
+      const button = $(`tab-${key}`);
+      const panel = $(`panel-${key}`);
+      const active = key === tab;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-selected', active ? 'true' : 'false');
+      panel.classList.toggle('hidden', !active);
+    }
+    if (tab === 'collect' && !state.jobsMeta) loadJobs({ quiet: true });
+  }
+
   async function openBoss() {
     try {
       const result = await api('/api/boss/open', { method: 'POST' });
@@ -376,6 +780,26 @@
   }
 
   function bind() {
+    $('tab-collect').addEventListener('click', () => setTab('collect'));
+    $('tab-diagnose').addEventListener('click', () => setTab('diagnose'));
+    $('collect-form').addEventListener('submit', startCollection);
+    $('stop-btn').addEventListener('click', stopCollection);
+    $('filter-form').addEventListener('submit', applyFilters);
+    $('reset-filter').addEventListener('click', resetFilters);
+    $('reload-jobs').addEventListener('click', () => loadJobs());
+    $('prev-page').addEventListener('click', () => changePage(-1));
+    $('next-page').addEventListener('click', () => changePage(1));
+    $('select-all').addEventListener('change', (event) => {
+      const checked = event.target.checked;
+      for (const job of state.jobs) {
+        if (checked) state.selected.add(job.job_id);
+        else state.selected.delete(job.job_id);
+      }
+      renderJobs(state.jobsMeta);
+    });
+    $('detail-next').addEventListener('click', () => {
+      showToast('详情补全将在 Round 3 实现；当前已保留勾选状态。');
+    });
     $('check-form').addEventListener('submit', runCheck);
     $('open-boss-btn').addEventListener('click', openBoss);
     $('refresh-btn').addEventListener('click', () => refreshStatus());
@@ -394,6 +818,7 @@
       return;
     }
     await refreshStatus({ quiet: true });
+    await loadJobs({ quiet: true });
   }
 
   boot().catch((error) => {

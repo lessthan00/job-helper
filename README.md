@@ -2,9 +2,11 @@
 
 > Windows 11 本机运行的 BOSS 直聘职位信息辅助整理工具。独立 WebView2 窗口复用真实登录态，Node.js 负责业务逻辑，SQLite 去重，按城市导出 JSON。
 
-**当前状态：Round 1（连接与登录验证）可运行。** 已完成独立 WebView2 窗口、独立 User Data Folder、CDP 连接、页面上下文 `/wapi/` fetch 体检、SQLite 初始化、本地控制台、环境体检和 exe 打包脚本。尚未进入列表采集/详情补全/导出（Round 2–4）。
+**当前状态：Round 2（阶段一列表采集）可运行。** 已完成独立 WebView2 窗口/私有 Profile/CDP、阶段一列表采集、SQLite `job_id` 去重与增量更新、本地筛选、勾选，以及 exe 打包。尚未进入详情补全/导出（Round 3–4）。
 
-![控制台](docs/assets/round1-ui.png)
+![控制台](docs/assets/round2-ui.png)
+
+> 注：截图中第二张表格使用 3 条演示数据展示筛选和勾选 UI；真实采集需要你扫码登录后执行，当前未登录环境的接口返回 37/35。
 
 ---
 
@@ -21,7 +23,7 @@ BOSS 直聘的职位信息适合按城市、关键词、薪资、经验、学历
 
 ---
 
-## 2. Round 1 已完成
+## 2. Round 1–2 已完成
 
 | 能力 | 状态 | 说明 |
 |---|---|---|
@@ -30,11 +32,14 @@ BOSS 直聘的职位信息适合按城市、关键词、薪资、经验、学历
 | CDP 连接 | ✅ | `--remote-debugging-port`，Node 只连 `127.0.0.1` |
 | 页面上下文 fetch | ✅ | 在 BOSS 页面里执行 `fetch('/wapi/...')`，不从 Node 直连 BOSS |
 | 登录态体检 | ✅ | 未登录实测 HTTP 200 + `code=37`；风控实测 `code=35` 正确停止 |
-| SQLite | ✅ | `node:sqlite`，schema 与需求一致，新增内部 `app_meta` |
+| 阶段一列表采集 | ✅ | 城市 + 关键词 + 1–3 页，页间 ≥2 秒，风控即停 |
+| SQLite 去重/增量 | ✅ | `job_id` 主键 upsert；保留 `first_seen_at`，更新 `last_checked_at` |
+| 本地筛选 | ✅ | 关键词、公司、薪资区间、经验、学历；分页 |
+| 勾选/下一步 | ✅ | 勾选状态仅用于 Round 3，不自动补详情 |
 | 本地控制台 | ✅ | 令牌校验、CSP、无 CORS、只绑定 `127.0.0.1` |
 | 环境体检 | ✅ | `npm run doctor`，`--cdp` 实测窗口 + CDP |
-| exe 打包脚本 | ✅ | `@yao-pkg/pkg` + 外置 native host |
-| 列表/详情/导出 | ⏳ | Round 2–4 |
+| exe 打包 | ✅ | `@yao-pkg/pkg` + 外置 native host + GUI 子系统 |
+| 详情/导出 | ⏳ | Round 3–4 |
 
 ### 已验证的环境
 
@@ -55,7 +60,26 @@ BOSS 直聘的职位信息适合按城市、关键词、薪资、经验、学历
 - 连续请求后 BOSS 返回 **`code=35`（IP 地址存在异常行为）**，UI 正确显示“触发风控”并停止；
 - 退出时关闭窗口、CDP、SQLite，并清理解除单实例锁。
 
-> 真实扫码登录后的 `code=0` 成功路径需要用户本人在 BOSS 窗口完成登录后验证。Round 1 不会自动登录，也不会绕过验证码。
+> 真实扫码登录后的 `code=0` 成功路径需要用户本人在 BOSS 窗口完成登录后验证。工具不会自动登录，也不会绕过验证码。
+
+### Round 2 实测结论
+
+- 阶段一采集 API 已打通：`POST /api/collect/start`、`POST /api/collect/cancel`、`GET /api/jobs`；
+- 未登录时启动采集，第 1 次请求返回 `code=37`/`code=35`，任务进入 `login_required`/`risk_control` 并停止；
+- 已用 mock CDP 响应验证 `code=0` 的一页写入：新增 1 条、`pagesDone=1`、`requests=1`，`raw_json` 不含招聘者字段；
+- 用 3 条演示数据验证 UI 筛选（薪资 10–20K 过滤后 1 条）、勾选 2 条、分页和“下一步”禁用/启用逻辑；
+- 采集页间延迟强制 `Math.max(2000, listMinDelayMs)`，页数强制 `min(用户输入, maxPages)`。
+
+### 阶段一 API
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/api/collect/start` | 启动采集，返回任务快照（202） |
+| POST | `/api/collect/cancel` | 停止当前采集 |
+| GET | `/api/jobs` | 本地筛选：`city/keyword/company/salary/experience/degree/page/pageSize` |
+| GET | `/api/status` | 含 `collection` 任务状态与最近日志 |
+
+详细验收记录见 [docs/ROUND-2.md](docs/ROUND-2.md)。
 
 ---
 
@@ -171,7 +195,10 @@ boss-job-helper/
 │   ├── app.js               # 双窗口、状态、生命周期
 │   ├── cdp_bridge.js        # CDP WebSocket + 页面上下文 fetch
 │   ├── boss_session.js      # 登录/列表接口体检
-│   ├── boss_api.js          # 城市码、URL、响应分类（纯函数）
+│   ├── collector_basic.js   # 阶段一列表采集 + SQLite upsert
+│   ├── job_query.js         # 本地职位筛选/分页
+│   ├── boss_api.js          # 城市码、URL、响应分类、薪资解析
+│   ├── time.js              # 本地时区 ISO 时间
 │   ├── db.js                # node:sqlite
 │   ├── ui_server.js         # 127.0.0.1 控制台 HTTP + 令牌
 │   ├── config.js
@@ -239,7 +266,6 @@ dist\
 ├── BossJobHelper.exe
 ├── native\webview2-host.exe
 ├── native\WebView2Loader.dll
-├── README.md
 └── boss-job-helper-portable-win-x64.zip
 ```
 
@@ -249,11 +275,11 @@ dist\
 
 | 文件 | 体积 |
 |---|---|
-| `BossJobHelper.exe` | 57 MB（59,814,314 bytes） |
+| `BossJobHelper.exe` | 57 MB（59,840,424 bytes） |
 | `native/webview2-host.exe` | 3.1 MB（3,251,915 bytes） |
 | `native/WebView2Loader.dll` | 161 KB（164,704 bytes） |
-| 解压后合计 | 60 MB（63,230,933 bytes） |
-| portable zip | 23 MB（24,523,710 bytes） |
+| 解压后合计 | 60 MB（63,257,043 bytes） |
+| portable zip | 23 MB（24,540,953 bytes） |
 
 体积优化说明：
 
@@ -297,7 +323,7 @@ WebView2 无法在指定的 `userDataFolder` 创建控制器。常见原因：
 - `37`：登录态失效或环境校验未通过。UI 会暂停并提示重新登录；**不自动刷新 token、不重试**。
 - `35`：IP 地址存在异常行为。UI 会按风控停止，避免继续请求。
 
-如果扫码登录后仍持续出现 `37/35`，说明当前页面上下文的注入式 fetch 被平台判定为异常。此时不要连续重试。可在 Round 2 讨论启用“被动旁听页面自身搜索请求”的兼容模式（CDP `Network` 域），它仍然不绕过验证、不直连 BOSS，但需要你确认是否接受对“必须由我们主动 fetch”的硬约束做校准。
+如果扫码登录后仍持续出现 `37/35`，说明当前页面上下文的注入式 fetch 被平台判定为异常。此时不要连续重试。可在进入 Round 3 前讨论启用“被动旁听页面自身搜索请求”的兼容模式（CDP `Network` 域），它仍然不绕过验证、不直连 BOSS，但需要你确认是否接受对“必须由我们主动 fetch”的硬约束做校准。
 
 ### 10.3 CDP 端口不可用
 
@@ -343,7 +369,7 @@ WebView2 无法在指定的 `userDataFolder` 创建控制器。常见原因：
 | 轮次 | 内容 | 状态 |
 |---|---|---|
 | Round 1 | 窗口 + 独立 Profile + 登录态验证 + CDP + API 体检 | ✅ |
-| Round 2 | 阶段一列表采集 + SQLite + 筛选 UI | 待开始 |
+| Round 2 | 阶段一列表采集 + SQLite + 筛选 UI | ✅ |
 | Round 3 | 阶段二详情补全 + 限速 + 风控停止 | 待开始 |
 | Round 4 | 增量更新 + 按城市导出 + 80MB 拆分 | 待开始 |
 | Round 5 | 错误处理 + 日志 + README/安装包 | 待开始 |
@@ -363,8 +389,9 @@ WebView2 无法在指定的 `userDataFolder` 创建控制器。常见原因：
 
 ## 15. 已知限制
 
-- 真实登录后的 `code=0` 路径尚未在本机完成（需要用户扫码）；Round 1 只验证到未登录 `37` 与风控 `35`。
-- BOSS 接口/字段可能变化；Round 2 会用真实响应做适配。
+- 真实登录后的 `code=0` 路径尚未在本机完成（需要用户扫码）；Round 2 已用 mock 响应验证采集/写库/筛选，但真实成功响应仍需登录后校准。
+- BOSS 接口/字段可能变化；当前只按公开列表字段映射，登录后需核对真实 `code=0` 响应。
+- 详情补全和 JSON 导出尚未实现（Round 3–4）。
 - `webview-node` 是社区包，若其 native host 行为变化，可能需要锁定版本或切 Tauri 壳。
 - 当前只支持 Windows x64。
 - CDP 调试端口仅绑定 `127.0.0.1`，但本机其他进程理论上可访问；工具退出即关闭。不要在不信任的多用户机器上运行。
