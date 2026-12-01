@@ -173,6 +173,7 @@ test('AutoPilot：省份中途遇到 37 会保存 cursor，恢复后从下一个
 
     ctx.autopilot.resume();
     ctx.autopilot._warmupUntil = 0;
+    ctx.autopilot._needProbe = false;
     await ctx.autopilot._tick();
     assert.ok(ctx.calls.list.length >= 2);
     assert.equal(ctx.calls.list[1].city, '自贡');
@@ -203,6 +204,31 @@ test('AutoPilot：省份条件的登录探测使用省内城市而不是省名',
     await ctx.autopilot._maybeProbe();
     assert.equal(probedCity, '成都');
     assert.equal(ctx.autopilot.attention, null);
+  } finally {
+    finish(ctx);
+  }
+});
+
+test('AutoPilot：启动/恢复后先做一次轻量登录探测', async () => {
+  const ctx = setup();
+  try {
+    let checks = 0;
+    ctx.app.session.check = async () => {
+      checks += 1;
+      return { state: 'success' };
+    };
+    ctx.store.add({ city: '成都', keyword: '', pages: 0 });
+    ctx.autopilot.enabled = true;
+    ctx.autopilot._stopped = false;
+    ctx.autopilot._warmupUntil = 0;
+    ctx.autopilot._needProbe = true;
+    await ctx.autopilot._tick();
+    assert.equal(checks, 1);
+    assert.equal(ctx.calls.list.length, 0);
+    assert.equal(ctx.autopilot._needProbe, false);
+
+    await ctx.autopilot._tick();
+    assert.equal(ctx.calls.list.length, 1);
   } finally {
     finish(ctx);
   }

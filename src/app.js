@@ -470,7 +470,7 @@ class Application {
   }
 
   resetGate() {
-    this.gate.clearBlock({ resetRisk: true });
+    this.gate.clearBlock({ resetRisk: true, force: true });
     this._clearGateBlock();
     this.logger.info('用户确认已重新登录/完成验证，解除请求冷却');
     return this.gate.snapshot();

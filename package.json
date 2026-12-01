@@ -1,6 +1,6 @@
 {
   "name": "boss-job-helper",
-  "version": "0.5.6",
+  "version": "0.5.7",
   "private": true,
   "description": "Windows 11 本机运行的 BOSS 直聘职位信息辅助整理工具（WebView2 + Node.js，只读采集）",
   "main": "src/main.js",

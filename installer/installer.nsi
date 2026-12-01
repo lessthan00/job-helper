@@ -15,7 +15,7 @@ SetCompressorDictSize 64
 !include "LogicLib.nsh"
 
 !ifndef APP_VERSION
-  !define APP_VERSION "0.5.6"
+  !define APP_VERSION "0.5.7"
 !endif
 !ifndef SRCDIR
   !define SRCDIR "..\dist"
@@ -51,7 +51,7 @@ VIAddVersionKey "LegalCopyright" "Local use only"
 !define MUI_UNICON "${NSISDIR}\Contrib\Graphics\Icons\modern-uninstall.ico"
 
 !define MUI_WELCOMEPAGE_TITLE "${APP_NAME}"
-!define MUI_WELCOMEPAGE_TEXT "本程序在本机运行，复用系统 WebView2 Runtime，不需要云 API。$\r$\n$\r$\n安装到当前用户目录，无需管理员权限。登录态与采集数据保存在 %LOCALAPPDATA%\BossJobHelper，卸载不会删除。$\r$\n$\r$\n只读采集，不自动打招呼/投递/发消息。"
+!define MUI_WELCOMEPAGE_TEXT "本程序在本机运行，复用系统 WebView2 Runtime，不需要云 API。$\r$\n$\r$\n安装到当前用户目录，无需管理员权限。支持覆盖安装：会自动关闭旧版本并保留数据。登录态与采集数据保存在 %LOCALAPPDATA%\BossJobHelper，卸载不会删除。$\r$\n$\r$\n只读采集，不自动打招呼/投递/发消息。"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
@@ -69,6 +69,16 @@ VIAddVersionKey "LegalCopyright" "Local use only"
 
 Section "主程序（必需）" SecMain
   SectionIn RO
+
+  ; 覆盖安装：先结束正在运行的旧版本，避免 exe/原生 host 被占用。
+  nsExec::Exec 'taskkill /IM ${APP_EXE} /F'
+  Pop $0
+  nsExec::Exec 'taskkill /IM webview2-host.exe /F'
+  Pop $0
+  Sleep 700
+
+  Delete "$INSTDIR\${APP_EXE}"
+  RMDir /r "$INSTDIR\native"
 
   ; WebView2 Runtime 检查：Win11 通常自带；静默安装不弹窗。
   IfSilent webview2_ok

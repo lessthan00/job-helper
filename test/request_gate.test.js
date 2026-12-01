@@ -84,6 +84,16 @@ test('RequestGate：小时预算用尽后拒绝请求', async () => {
   );
 });
 
+test('RequestGate：冷却未到期时 clearBlock 不会提前解除', async () => {
+  const gate = makeGate();
+  await gate.run('list', async () => ({ text: '{"code":37}' }));
+  assert.equal(gate.blocked, true);
+  assert.equal(gate.clearBlock(), false);
+  assert.equal(gate.blocked, true);
+  assert.equal(gate.clearBlock({ force: true, resetRisk: true }), true);
+  assert.equal(gate.blocked, false);
+});
+
 test('RequestGate：重启后能从持久化冷却状态恢复', async () => {
   const gate = makeGate();
   const until = Date.now() + 10 * 60 * 1000;
@@ -104,7 +114,7 @@ test('RequestGate：手动解除冷却后可以继续', async () => {
   const gate = makeGate();
   await gate.run('list', async () => ({ text: '{"code":35}' }));
   assert.equal(gate.blocked, true);
-  gate.clearBlock({ resetRisk: true });
+  gate.clearBlock({ resetRisk: true, force: true });
   const result = await gate.run('check', async () => ({ text: '{"code":0}' }));
   assert.equal(JSON.parse(result.text).code, 0);
 });

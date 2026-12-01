@@ -61,6 +61,7 @@ class AutoPilot {
     this._warmupUntil = 0;
     this._lastDetailAt = 0;
     this._detailFailCount = 0;
+    this._needProbe = false;
     this._startedAt = null;
   }
 
@@ -85,6 +86,8 @@ class AutoPilot {
     this._stopped = false;
     this._startedAt = Date.now();
     this._warmupUntil = this._startedAt + (this.settings.warmupMs || 20000);
+    // 启动后先做一次轻量登录探测，再开始任何列表/详情请求。
+    this._needProbe = true;
     this.logger.info('自动采集已启动', {
       enabled: this.enabled,
       intervalMinutes: this.settings.intervalMinutes,
@@ -184,12 +187,13 @@ class AutoPilot {
 
   /** 用户确认已重新登录/完成验证：清冷却、清注意状态、马上继续。 */
   resume() {
-    this.app.gate.clearBlock({ resetRisk: true });
+    this.app.gate.clearBlock({ resetRisk: true, force: true });
     this.attention = null;
     this._probeAttempts = 0;
     this._probeAt = 0;
+    this._needProbe = true;
     this.state = this.enabled ? 'idle' : 'disabled';
-    this.message = '已恢复，等待继续';
+    this.message = '已恢复，先探测登录态';
     this._warmupUntil = 0;
     this._wake();
     return this.snapshot();
@@ -322,6 +326,11 @@ class AutoPilot {
       return;
     }
 
+    if (this._needProbe) {
+      await this._probeHealth();
+      return;
+    }
+
     const query = this.store.due(nowIso(), this.settings.intervalMinutes);
     if (query) {
       await this._runQuery(query);
@@ -356,17 +365,7 @@ class AutoPilot {
       this.state = 'attention';
       return;
     }
-    const queries = this.store.list();
-    const first = queries.find((item) => item.enabled) || queries[0] || null;
-    // 省份条件的 city 字段是省名，不能直接拿去查城市码；取省内第一个城市。
-    let city = this.attention?.city || '北京';
-    if (first) {
-      if (first.scope === 'province') {
-        city = citiesOfProvince(first.province || first.city)[0] || '北京';
-      } else {
-        city = first.city || '北京';
-      }
-    }
+    const city = this._probeCity();
     this.state = 'attention';
     this.message = '正在探测登录态…';
     const result = await this.app.session.check({ city, keyword: '', page: 1 });
@@ -376,6 +375,7 @@ class AutoPilot {
       this._probeAttempts = 0;
       this._probeAt = 0;
       this.app.gate.clearBlock({ resetRisk: true });
+      this._needProbe = false;
       this.state = 'idle';
       this.message = '登录态已恢复，继续自动采集';
       return;
@@ -393,6 +393,39 @@ class AutoPilot {
       retryAt: new Date(this._probeAt).toISOString(),
     };
     this.message = `等待验证：${result.message || ''}（约 ${Math.round(wait / 60000)} 分钟后重试）`;
+  }
+
+  _probeCity() {
+    const queries = this.store.list();
+    const first = queries.find((item) => item.enabled) || queries[0] || null;
+    if (!first) return '北京';
+    if (first.scope === 'province') {
+      return citiesOfProvince(first.province || first.city)[0] || '北京';
+    }
+    return first.city || '北京';
+  }
+
+  async _probeHealth() {
+    const city = this._probeCity();
+    this.state = 'idle';
+    this.message = `检查登录态（${city}）…`;
+    const result = await this.app.session.check({ city, keyword: '', page: 1 });
+    if (result.state === 'success' || result.state === 'logged_in') {
+      this._needProbe = false;
+      this.attention = null;
+      this._probeAttempts = 0;
+      this._probeAt = 0;
+      this.app.gate.clearBlock({ resetRisk: true });
+      this.state = 'idle';
+      this.message = '登录态正常，准备自动采集';
+      this.logger.info('启动前登录探测通过', { city });
+      return;
+    }
+    this._needProbe = true;
+    this._setAttention(
+      result.state === 'risk_control' ? 'risk_control' : 'login_required',
+      result.message || '登录态未通过，请重新登录',
+    );
   }
 
   _setAttention(type, message) {

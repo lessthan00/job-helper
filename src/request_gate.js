@@ -68,6 +68,11 @@ class RequestGate {
     if (initialBlock && Number(initialBlock.until) > this.now()) {
       this._block = { ...initialBlock };
       this._riskLevel = Number(initialBlock.level) || 1;
+      this.logger?.warn('从持久化状态恢复请求冷却', {
+        code: this._block.code,
+        until: new Date(this._block.until).toISOString(),
+        remainingMs: this._block.until - this.now(),
+      });
     }
     this._lastCleanAt = now();
     this._stats = { list: 0, detail: 0, check: 0, other: 0, blocked: 0 };
@@ -204,8 +209,17 @@ class RequestGate {
     }
   }
 
-  /** 用户完成验证/重新登录后调用：清冷却，但保留较低的风险等级。 */
-  clearBlock({ resetRisk = false } = {}) {
+  /**
+   * 清冷却。默认只允许在冷却到期后调用；force 仅用于用户明确点“我已验证，继续”。
+   */
+  clearBlock({ resetRisk = false, force = false } = {}) {
+    if (!force && this._block && this.now() < this._block.until) {
+      this.logger?.warn('冷却尚未到期，拒绝提前解除', {
+        until: new Date(this._block.until).toISOString(),
+        remainingMs: this._block.until - this.now(),
+      });
+      return false;
+    }
     const had = Boolean(this._block);
     this._block = null;
     this._lastCleanAt = this.now();
@@ -218,6 +232,7 @@ class RequestGate {
         this.logger?.warn('解除冷却回调失败', { error });
       }
     }
+    return true;
   }
 
   async _runOnce(kind, fn, { skipGap = false } = {}) {
