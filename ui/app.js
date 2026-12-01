@@ -802,10 +802,6 @@
 
   async function runExport() {
     const city = $('export-city').value.trim();
-    if (!city) {
-      showToast('请填写导出城市', true);
-      return;
-    }
     const button = $('export-btn');
     button.disabled = true;
     button.classList.add('is-loading');
@@ -830,7 +826,9 @@
       });
       state.exportResult = result;
       renderExport(result);
-      showToast(`已导出 ${result.filteredTotal} 条到 ${result.files.length} 个文件`);
+      showToast(
+        `已导出 ${result.filteredTotal} 条（${result.city}）到 ${result.files.length} 个文件`,
+      );
     } catch (error) {
       showToast(error.message, true);
     } finally {

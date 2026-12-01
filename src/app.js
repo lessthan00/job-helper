@@ -528,10 +528,8 @@ class Application {
   }
 
   exportJobs(body = {}) {
+    // city 为空表示导出全部城市。
     const city = String(body.city || '').trim();
-    if (!city) {
-      throw new AppError('CITY_REQUIRED', '导出必须指定城市');
-    }
     const mode = String(body.mode || 'all');
     const outputDir = body.outputDir
       ? path.resolve(String(body.outputDir))
