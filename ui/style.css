@@ -1762,3 +1762,16 @@ input[type="text"]:focus {
 .auto-controls {
   gap: 10px;
 }
+
+.maintenance-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 0 0 10px;
+}
+
+.maintenance-msg {
+  font-size: 12px;
+  color: #5b6b70;
+}

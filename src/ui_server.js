@@ -199,6 +199,18 @@ function createUiServer({ uiDir, token, handlers, logger }) {
         return;
       }
 
+      if (req.method === 'POST' && pathname === '/api/autopilot/basic') {
+        const data = await handlers.autopilotBasic();
+        sendJson(res, 200, { ok: true, data });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/db/optimize') {
+        const data = await handlers.optimizeDb();
+        sendJson(res, 200, { ok: true, data });
+        return;
+      }
+
       if (req.method === 'POST' && pathname === '/api/autopilot/run') {
         const data = await handlers.autopilotRunNow();
         sendJson(res, 200, { ok: true, data });

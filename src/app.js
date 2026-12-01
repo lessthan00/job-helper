@@ -9,6 +9,7 @@ const { DetailCollector } = require('./collector_detail');
 const { queryJobs, getJobWithDetail } = require('./job_query');
 const { exportCityJobs } = require('./export');
 const { importJobsFromFiles } = require('./import_json');
+const { optimizeDatabase } = require('./maintenance');
 const { resolveCity } = require('./boss_api');
 const { detectWebView2Runtime, formatBytes } = require('./runtime_check');
 const { paths, ensureRuntimeDirs } = require('./paths');
@@ -130,6 +131,8 @@ class Application {
         autopilotAddQuery: (body) => this.autopilot.addQuery(body || {}),
         autopilotRemoveQuery: (body) => this.autopilot.removeQuery(body?.id),
         autopilotRunNow: () => this.autopilot.runNow(),
+        autopilotBasic: () => this.autopilot.runBasicOnly(),
+        optimizeDb: () => optimizeDatabase({ db: this.db, logger: this.logger }),
         autopilotResume: () => this.autopilot.resume(),
         regions: () => listProvinces(),
         autostartGet: () => this.autostart,

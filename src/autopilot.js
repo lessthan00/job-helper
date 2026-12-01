@@ -62,6 +62,7 @@ class AutoPilot {
     this._lastDetailAt = 0;
     this._detailFailCount = 0;
     this._needProbe = false;
+    this._basicOnly = false;
     this._startedAt = null;
   }
 
@@ -132,9 +133,27 @@ class AutoPilot {
 
   runNow() {
     if (!this.enabled) return this.setEnabled(true);
+    this._basicOnly = false;
     this._runNow = true;
     this._warmupUntil = 0;
     this._wake();
+    return this.snapshot();
+  }
+
+  /** 只拉列表基础信息，不补详情；用于先把职位库搭起来。 */
+  runBasicOnly() {
+    if (!this.enabled) {
+      throw new AppError('AUTOPILOT_DISABLED', '请先开启自动采集，再执行“只采基础信息”');
+    }
+    if (this.attention || this.app.gate.blocked) {
+      throw new AppError('AUTOPILOT_BUSY', '当前需要先处理登录/验证，稍后再试');
+    }
+    this._basicOnly = true;
+    this._runNow = true;
+    this._warmupUntil = 0;
+    this.message = '只采基础信息：准备中…';
+    this._wake();
+    this.logger.info('自动采集：仅基础信息模式');
     return this.snapshot();
   }
 
@@ -225,6 +244,7 @@ class AutoPilot {
       lastResult: this.lastResult,
       pendingDetails: this.store.pendingDetailCount(),
       warmup: this._warmupUntil > Date.now(),
+      basicOnly: this._basicOnly,
       gate: this.app.gate.snapshot(),
     };
   }
@@ -331,7 +351,11 @@ class AutoPilot {
       return;
     }
 
-    const query = this.store.due(nowIso(), this.settings.intervalMinutes);
+    let query = this.store.due(nowIso(), this.settings.intervalMinutes);
+    if (!query && this._basicOnly) {
+      // 只采基础信息时忽略巡检间隔，立即跑一轮列表。
+      query = this.store.list().find((item) => item.enabled) || null;
+    }
     if (query) {
       await this._runQuery(query);
       return;
@@ -340,6 +364,7 @@ class AutoPilot {
     const pending = this.store.pendingDetailCount();
     const detailWaitUntil = this.nextRunAt || 0;
     if (
+      !this._basicOnly &&
       pending > 0 &&
       Date.now() >= detailWaitUntil &&
       Date.now() - this._lastDetailAt >= this.settings.detailIdleSeconds * 1000
@@ -470,6 +495,7 @@ class AutoPilot {
     } finally {
       this._endTask();
       this.current = null;
+      this._basicOnly = false;
     }
   }
 
@@ -512,6 +538,7 @@ class AutoPilot {
         message: `已完成 ${cities.length} 个城市`,
         resetCursor: true,
       });
+      this._basicOnly = false;
       this.lastCycleAt = new Date().toISOString();
     } finally {
       this._endTask();
@@ -580,6 +607,12 @@ class AutoPilot {
     if (ATTENTION_STATES.has(result.state)) {
       this._setAttention(result.state, result.message || '需要处理登录/验证');
       return true;
+    }
+
+    if (this._basicOnly) {
+      this.state = 'idle';
+      this.message = `仅基础信息：${city} 完成`;
+      return false;
     }
 
     return this._runDetailBatch(city);

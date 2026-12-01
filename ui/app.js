@@ -995,6 +995,34 @@
     $('gate-open-boss').addEventListener('click', openBoss);
     $('gate-reset').addEventListener('click', resetGate);
     $('autopilot-scope').addEventListener('change', syncScopeFields);
+    $('basic-only-btn').addEventListener('click', async () => {
+      try {
+        const data = await api('/api/autopilot/basic', { method: 'POST', body: {} });
+        $('maintenance-msg').textContent = `仅基础信息模式已启动（${data.queries?.length || 0} 个条件）`;
+        showToast('已启动：只采基础信息，不补详情');
+        await refreshStatus({ quiet: true });
+      } catch (error) {
+        showToast(error.message || '启动失败', true);
+      }
+    });
+    $('optimize-db-btn').addEventListener('click', async () => {
+      const button = $('optimize-db-btn');
+      button.disabled = true;
+      try {
+        const result = await api('/api/db/optimize', { method: 'POST', body: {} });
+        const removed = (result.removed?.details || 0) + (result.removed?.recruiters || 0);
+        $('maintenance-msg').textContent =
+          `优化完成：职位 ${result.after.jobsBasic} / 详情 ${result.after.jobsDetail}` +
+          `，清理 ${removed} 条，回收 ${formatBytes(result.reclaimedBytes)}`;
+        showToast('数据库优化完成');
+        await refreshStatus({ quiet: true });
+        await loadJobs({ quiet: true });
+      } catch (error) {
+        showToast(error.message || '优化失败', true);
+      } finally {
+        button.disabled = false;
+      }
+    });
     $('pace-save').addEventListener('click', async () => {
       try {
         await api('/api/pace', {

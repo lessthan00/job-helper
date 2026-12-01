@@ -209,6 +209,29 @@ test('AutoPilot：省份条件的登录探测使用省内城市而不是省名',
   }
 });
 
+test('AutoPilot：只采基础信息时跳过详情补全', async () => {
+  const ctx = setup();
+  try {
+    ctx.store.add({ city: '成都', keyword: '', pages: 0 });
+    ctx.db.db
+      .prepare(
+        `INSERT INTO jobs_basic(job_id, security_id, job_name, city_name, first_seen_at, last_checked_at)
+         VALUES ('j-basic', 'sec', '基础职位', '成都', '2026-12-01T10:00:00+08:00', '2026-12-01T10:00:00+08:00')`,
+      )
+      .run();
+    ctx.autopilot.enabled = true;
+    ctx.autopilot._stopped = false;
+    ctx.autopilot._warmupUntil = 0;
+    ctx.autopilot._basicOnly = true;
+    await ctx.autopilot._tick();
+    assert.equal(ctx.calls.list.length, 1);
+    assert.equal(ctx.calls.detail.length, 0);
+    assert.equal(ctx.autopilot._basicOnly, false);
+  } finally {
+    finish(ctx);
+  }
+});
+
 test('AutoPilot：启动/恢复后先做一次轻量登录探测', async () => {
   const ctx = setup();
   try {

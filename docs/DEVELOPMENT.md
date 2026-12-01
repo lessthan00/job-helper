@@ -586,3 +586,12 @@ tests 30 / pass 29 / fail 0 / skipped 1（真实 CDP 默认跳过，测试数含
 - 修复按钮 width:100% 导致控制区换行（139px → 42px）；
 - 状态/自动采集/间隔/立即巡检/开机自启合并单行；
 - 版本 0.5.11，安装包 16,993,396 bytes。
+
+---
+
+## Round 21 · 只采基础/优化数据库（2026-12-01）
+
+- AutoPilot 增加 _basicOnly：忽略间隔跑列表、跳过详情；
+- 新增 maintenance.optimizeDatabase：一致性修补 + 孤儿清理 + REINDEX/ANALYZE/VACUUM；
+- UI 两个按钮 + 结果文本；API /api/autopilot/basic、/api/db/optimize；
+- 测试 54 / 通过 53 / 跳过 1；版本 0.6.0，安装包 16,999,801 bytes。
