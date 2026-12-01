@@ -1874,3 +1874,21 @@ input[type="text"]:focus {
   opacity: 0.55;
   cursor: default;
 }
+
+.confirm-modal {
+  max-width: 430px;
+}
+
+.confirm-text {
+  margin: 12px 0 18px;
+  white-space: pre-line;
+  line-height: 1.7;
+  font-size: 13px;
+  color: #43565e;
+}
+
+.confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

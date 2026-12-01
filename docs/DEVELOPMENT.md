@@ -613,3 +613,11 @@ tests 30 / pass 29 / fail 0 / skipped 1（真实 CDP 默认跳过，测试数含
 - 侧栏按钮 + 确认弹窗；API /api/device/reset；
 - 临时 profile 实测 marker 清理、进程重启、职位库保留；
 - 版本 0.6.4，安装包 17,007,447 bytes。
+
+---
+
+## Round 24 · 自定义确认框（2026-12-01）
+
+- window.confirm 在 webview-node 宿主中不弹窗；改为页面内 confirmDialog；
+- 清理设备指纹、退出工具均使用；支持 Esc/遮罩取消；
+- CDP 实测弹窗可见、取消后不清理；版本 0.6.5，安装包 17,005,624 bytes。

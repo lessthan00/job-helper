@@ -210,6 +210,33 @@
     state.toastTimer = setTimeout(() => toast.classList.add('hidden'), 4200);
   }
 
+  function confirmDialog({ title = '确认', message = '', okText = '继续', danger = true } = {}) {
+    return new Promise((resolve) => {
+      const modal = $('confirm-modal');
+      $('confirm-title').textContent = title;
+      $('confirm-text').textContent = message;
+      const okButton = $('confirm-ok');
+      okButton.textContent = okText;
+      okButton.className = `btn ${danger ? 'btn-danger-ghost' : 'btn-primary'}`;
+      const finish = (value) => {
+        modal.classList.add('hidden');
+        document.removeEventListener('keydown', onKey);
+        resolve(value);
+      };
+      const onKey = (event) => {
+        if (event.key === 'Escape') finish(false);
+      };
+      $('confirm-cancel').onclick = () => finish(false);
+      okButton.onclick = () => finish(true);
+      modal.onclick = (event) => {
+        if (event.target === modal) finish(false);
+      };
+      document.addEventListener('keydown', onKey);
+      modal.classList.remove('hidden');
+      okButton.focus();
+    });
+  }
+
   async function api(path, { method = 'GET', body } = {}) {
     if (!state.token) {
       throw new Error('缺少本地访问令牌，请从应用窗口重新打开控制台');
@@ -965,7 +992,12 @@
   }
 
   async function quit() {
-    if (!window.confirm('退出工具？BOSS 登录态会保留在私有 WebView2 目录中。')) return;
+    const ok = await confirmDialog({
+      title: '退出工具',
+      message: '退出后会关闭控制台和 BOSS 窗口；登录态保留在私有 WebView2 目录中。',
+      okText: '退出',
+    });
+    if (!ok) return;
     try {
       await api('/api/app/quit', { method: 'POST' });
     } catch {
@@ -1144,13 +1176,13 @@
     $('open-data-btn').addEventListener('click', openDataDir);
     $('quit-btn').addEventListener('click', quit);
     $('reset-device-btn').addEventListener('click', async () => {
-      const ok = window.confirm(
-        '清理设备指纹会：\n\n' +
-          '· 关闭 BOSS 窗口并退出登录\n' +
-          '· 删除 WebView2 私有配置、缓存、localStorage/IndexedDB\n' +
-          '· 自动重启程序\n\n' +
-          '职位数据库不受影响；网络/IP 不会改变。\n\n继续？',
-      );
+      const ok = await confirmDialog({
+        title: '清理设备指纹',
+        message:
+          '会关闭 BOSS 窗口并退出登录，删除 WebView2 私有配置、缓存、localStorage/IndexedDB，然后自动重启。\n\n' +
+          '职位数据库不受影响；网络/IP 不会改变。',
+        okText: '清理并重启',
+      });
       if (!ok) return;
       const button = $('reset-device-btn');
       button.disabled = true;

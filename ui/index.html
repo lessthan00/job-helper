@@ -20,7 +20,7 @@
         </div>
         <div class="topbar-right">
           <span class="pill pill-local"><span class="dot"></span> 本地 WebView2</span>
-          <span class="pill pill-version" id="app-version">v0.6.4</span>
+          <span class="pill pill-version" id="app-version">v0.6.5</span>
         </div>
       </header>
 
@@ -357,6 +357,17 @@
         <div class="modal-section">
           <h3>福利 / 公司</h3>
           <div class="modal-welfare" id="modal-welfare"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal-backdrop hidden" id="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+      <div class="modal confirm-modal">
+        <h2 id="confirm-title">确认</h2>
+        <p class="confirm-text" id="confirm-text"></p>
+        <div class="confirm-actions">
+          <button type="button" class="btn btn-ghost" id="confirm-cancel">取消</button>
+          <button type="button" class="btn btn-danger-ghost" id="confirm-ok">继续</button>
         </div>
       </div>
     </div>
