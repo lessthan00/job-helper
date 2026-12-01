@@ -181,6 +181,33 @@ test('AutoPilot：省份中途遇到 37 会保存 cursor，恢复后从下一个
   }
 });
 
+test('AutoPilot：省份条件的登录探测使用省内城市而不是省名', async () => {
+  const ctx = setup();
+  try {
+    ctx.store.add({
+      city: '四川省',
+      province: '四川省',
+      cityCode: null,
+      keyword: '',
+      pages: 0,
+      scope: 'province',
+    });
+    let probedCity = null;
+    ctx.app.session.check = async ({ city }) => {
+      probedCity = city;
+      return { state: 'success' };
+    };
+    ctx.autopilot.attention = { type: 'login_required', message: '需要登录' };
+    ctx.autopilot.enabled = true;
+    ctx.autopilot._probeAt = 0;
+    await ctx.autopilot._maybeProbe();
+    assert.equal(probedCity, '成都');
+    assert.equal(ctx.autopilot.attention, null);
+  } finally {
+    finish(ctx);
+  }
+});
+
 test('AutoPilot：无效省份会停用条件而不是反复弹窗', async () => {
   const ctx = setup();
   try {

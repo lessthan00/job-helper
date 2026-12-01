@@ -357,7 +357,16 @@ class AutoPilot {
       return;
     }
     const queries = this.store.list();
-    const city = this.attention?.city || queries[0]?.city || '北京';
+    const first = queries.find((item) => item.enabled) || queries[0] || null;
+    // 省份条件的 city 字段是省名，不能直接拿去查城市码；取省内第一个城市。
+    let city = this.attention?.city || '北京';
+    if (first) {
+      if (first.scope === 'province') {
+        city = citiesOfProvince(first.province || first.city)[0] || '北京';
+      } else {
+        city = first.city || '北京';
+      }
+    }
     this.state = 'attention';
     this.message = '正在探测登录态…';
     const result = await this.app.session.check({ city, keyword: '', page: 1 });
