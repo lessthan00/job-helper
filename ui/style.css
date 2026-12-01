@@ -1602,3 +1602,23 @@ input[type="text"]:focus {
 .import-result .import-error {
   color: #b4553c;
 }
+
+.pace-grid {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 4px 0 8px;
+  padding: 10px 12px;
+  border: 1px dashed rgba(38, 70, 83, 0.2);
+  border-radius: 10px;
+  background: rgba(47, 111, 98, 0.04);
+}
+
+.pace-grid .field-inline {
+  min-width: 105px;
+}
+
+.pace-grid input {
+  width: 100%;
+}

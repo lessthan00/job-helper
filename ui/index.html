@@ -20,25 +20,13 @@
         </div>
         <div class="topbar-right">
           <span class="pill pill-local"><span class="dot"></span> 本地 WebView2</span>
-          <span class="pill pill-version" id="app-version">v0.5.7</span>
+          <span class="pill pill-version" id="app-version">v0.5.8</span>
         </div>
       </header>
 
       <main class="layout">
         <section class="main-col">
-          <section class="hero">
-            <div class="hero-kicker">ROUND 09 / PROVINCE</div>
-            <h1>把搜索页，变成可筛选的本地清单。</h1>
-            <p class="hero-copy">
-              开启“持续采集”后，工具按低频率自动更新列表和详情，打开就能查询本地 SQLite；
-              遇到登录/验证会暂停并弹出 BOSS 窗口，不会自动绕过，也不会自动打招呼或投递。
-            </p>
-            <div class="step-row" aria-label="采集步骤">
-              <span class="step-chip step-1">01 扫码登录</span>
-              <span class="step-chip step-2">02 采集列表</span>
-              <span class="step-chip step-3">03 本地筛选</span>
-            </div>
-          </section>
+          
 
           <div class="gate-banner hidden" id="gate-banner" role="alert">
             <div class="gate-copy">
@@ -88,6 +76,30 @@
                   <span>开机自动启动</span>
                 </label>
               </div>
+
+              <div class="pace-grid" id="pace-grid">
+                <label class="field field-inline">
+                  <span class="field-label">每批详情</span>
+                  <input id="pace-batch" type="number" min="1" max="50" step="1" />
+                </label>
+                <label class="field field-inline">
+                  <span class="field-label">间隙最小（秒）</span>
+                  <input id="pace-gap-min" type="number" min="1" max="60" step="0.5" />
+                </label>
+                <label class="field field-inline">
+                  <span class="field-label">间隙最大（秒）</span>
+                  <input id="pace-gap-max" type="number" min="1" max="60" step="0.5" />
+                </label>
+                <label class="field field-inline">
+                  <span class="field-label">批次间隔（分）</span>
+                  <input id="pace-pause" type="number" min="1" max="120" step="1" />
+                </label>
+                <button type="button" class="btn btn-ghost" id="pace-save">保存节奏</button>
+                <button type="button" class="btn btn-ghost" id="pace-reset">恢复默认</button>
+              </div>
+              <p class="form-note">
+                详情越慢越稳：每批 5 条、间隙 5–9 秒、批间 5 分钟是默认值；保存后立即生效并持久化。
+              </p>
 
               <div class="autopilot-queries" id="autopilot-queries"></div>
 

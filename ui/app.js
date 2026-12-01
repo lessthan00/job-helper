@@ -431,6 +431,18 @@
     }
   }
 
+  function renderPace(pace) {
+    if (!pace) return;
+    const set = (id, value) => {
+      const el = $(id);
+      if (el && document.activeElement !== el) el.value = value;
+    };
+    set('pace-batch', pace.detailBatch);
+    set('pace-gap-min', pace.gapMinSec);
+    set('pace-gap-max', pace.gapMaxSec);
+    set('pace-pause', pace.pauseMinutes);
+  }
+
   function renderStatus(data) {
     state.status = data;
     $('app-version').textContent = `v${data.app.version}`;
@@ -458,6 +470,7 @@
 
     renderGate(data.gate || { blocked: false });
     renderAutopilot(data.autopilot, data.autostart, data);
+    renderPace(data.pace);
 
     const c = data.collection || null;
     if (c) {
@@ -982,6 +995,35 @@
     $('gate-open-boss').addEventListener('click', openBoss);
     $('gate-reset').addEventListener('click', resetGate);
     $('autopilot-scope').addEventListener('change', syncScopeFields);
+    $('pace-save').addEventListener('click', async () => {
+      try {
+        await api('/api/pace', {
+          method: 'POST',
+          body: {
+            detailBatch: Number($('pace-batch').value),
+            gapMinSec: Number($('pace-gap-min').value),
+            gapMaxSec: Number($('pace-gap-max').value),
+            pauseMinutes: Number($('pace-pause').value),
+          },
+        });
+        showToast('采集节奏已保存并生效');
+        await refreshStatus({ quiet: true });
+      } catch (error) {
+        showToast(error.message || '保存失败', true);
+      }
+    });
+    $('pace-reset').addEventListener('click', async () => {
+      try {
+        await api('/api/pace', {
+          method: 'POST',
+          body: { detailBatch: 5, gapMinSec: 5, gapMaxSec: 9, pauseMinutes: 5 },
+        });
+        showToast('已恢复默认节奏');
+        await refreshStatus({ quiet: true });
+      } catch (error) {
+        showToast(error.message || '恢复失败', true);
+      }
+    });
     $('autopilot-toggle').addEventListener('change', async (event) => {
       try {
         await api('/api/autopilot/enable', { method: 'POST', body: { enabled: event.target.checked } });

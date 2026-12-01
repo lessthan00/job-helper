@@ -158,6 +158,19 @@ function createUiServer({ uiDir, token, handlers, logger }) {
         return;
       }
 
+      if (req.method === 'GET' && pathname === '/api/pace') {
+        const data = await handlers.getPace();
+        sendJson(res, 200, { ok: true, data });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/pace') {
+        const body = await readJson(req);
+        const data = await handlers.setPace(body);
+        sendJson(res, 200, { ok: true, data });
+        return;
+      }
+
       if (req.method === 'POST' && pathname === '/api/autopilot/enable') {
         const body = await readJson(req);
         const data = await handlers.autopilotEnable(body);

@@ -123,6 +123,8 @@ class Application {
         status: () => this.getStatus(),
         openBossWindow: () => this.openBossWindow(),
         resetGate: () => this.resetGate(),
+        getPace: () => this.getPace(),
+        setPace: (body) => this.setPace(body),
         autopilotEnable: (body) => this.autopilot.setEnabled(body?.enabled),
         autopilotInterval: (body) => this.autopilot.setIntervalMinutes(body?.minutes),
         autopilotAddQuery: (body) => this.autopilot.addQuery(body || {}),
@@ -149,6 +151,7 @@ class Application {
 
     this._startCdpMonitor();
     this._applyFirstRunDefaults();
+    this._loadPace();
     this.autopilot.start();
 
     if (this.config.app.openBossOnStart || this.config.app.autoOpenBossWindow) {
@@ -293,6 +296,110 @@ class Application {
     return this._cdpState;
   }
 
+  _defaultPace() {
+    const gap = this.config.rateLimit.gateDetailGapMs || [5000, 9000];
+    return {
+      detailBatch: this.config.autopilot.detailBatch || 5,
+      gapMinMs: gap[0],
+      gapMaxMs: gap[1],
+      pauseSec: this.config.autopilot.detailIdleSeconds || 300,
+    };
+  }
+
+  _readMetaNumber(key) {
+    try {
+      const row = this.db.db.prepare('SELECT value FROM app_meta WHERE key = ?').get(key);
+      const value = Number(row?.value);
+      return Number.isFinite(value) ? value : null;
+    } catch {
+      return null;
+    }
+  }
+
+  _writeMeta(key, value) {
+    this.db.db
+      .prepare(
+        'INSERT INTO app_meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+      )
+      .run(key, String(value));
+  }
+
+  _loadPace() {
+    const pace = this._defaultPace();
+    const batch = this._readMetaNumber('pace_detail_batch');
+    const gapMin = this._readMetaNumber('pace_gap_min_ms');
+    const gapMax = this._readMetaNumber('pace_gap_max_ms');
+    const pause = this._readMetaNumber('pace_pause_sec');
+    if (batch) pace.detailBatch = batch;
+    if (gapMin) pace.gapMinMs = gapMin;
+    if (gapMax) pace.gapMaxMs = gapMax;
+    if (pause) pace.pauseSec = pause;
+    try {
+      this._applyPace(pace, { persist: false });
+      this.logger.info('采集节奏已加载', this.getPace());
+    } catch (error) {
+      this.logger.warn('采集节奏配置无效，使用默认值', { error });
+      this._applyPace(this._defaultPace(), { persist: false });
+    }
+  }
+
+  _applyPace(pace, { persist = true } = {}) {
+    const detailBatch = Math.round(Number(pace.detailBatch));
+    const gapMinMs = Math.round(Number(pace.gapMinMs));
+    const gapMaxMs = Math.round(Number(pace.gapMaxMs));
+    const pauseSec = Math.round(Number(pace.pauseSec));
+    if (!Number.isFinite(detailBatch) || detailBatch < 1 || detailBatch > 50) {
+      throw new AppError('PACE_INVALID', '每批详情必须在 1–50 条之间');
+    }
+    if (!Number.isFinite(gapMinMs) || !Number.isFinite(gapMaxMs)) {
+      throw new AppError('PACE_INVALID', '详情间隔必须是数字');
+    }
+    if (gapMinMs < 1000 || gapMaxMs > 60000 || gapMinMs > gapMaxMs) {
+      throw new AppError('PACE_INVALID', '详情间隔需在 1–60 秒且最小值不大于最大值');
+    }
+    if (!Number.isFinite(pauseSec) || pauseSec < 60 || pauseSec > 7200) {
+      throw new AppError('PACE_INVALID', '批次间隔必须在 1–120 分钟之间');
+    }
+    this.pace = { detailBatch, gapMinMs, gapMaxMs, pauseSec };
+    this.gate.gaps.detail = [gapMinMs, gapMaxMs];
+    this.config.rateLimit.detailMinDelayMs = gapMinMs;
+    this.config.rateLimit.detailMaxDelayMs = gapMaxMs;
+    if (this.autopilot) {
+      this.autopilot.settings.detailBatch = detailBatch;
+      this.autopilot.settings.detailIdleSeconds = pauseSec;
+    }
+    if (persist) {
+      this._writeMeta('pace_detail_batch', detailBatch);
+      this._writeMeta('pace_gap_min_ms', gapMinMs);
+      this._writeMeta('pace_gap_max_ms', gapMaxMs);
+      this._writeMeta('pace_pause_sec', pauseSec);
+    }
+    return this.pace;
+  }
+
+  getPace() {
+    const pace = this.pace || this._defaultPace();
+    return {
+      detailBatch: pace.detailBatch,
+      gapMinSec: pace.gapMinMs / 1000,
+      gapMaxSec: pace.gapMaxMs / 1000,
+      pauseMinutes: Math.round(pace.pauseSec / 60),
+    };
+  }
+
+  setPace(body = {}) {
+    const current = this.pace || this._defaultPace();
+    const next = {
+      detailBatch: body.detailBatch ?? current.detailBatch,
+      gapMinMs: body.gapMinSec !== undefined ? Number(body.gapMinSec) * 1000 : current.gapMinMs,
+      gapMaxMs: body.gapMaxSec !== undefined ? Number(body.gapMaxSec) * 1000 : current.gapMaxMs,
+      pauseSec: body.pauseMinutes !== undefined ? Number(body.pauseMinutes) * 60 : current.pauseSec,
+    };
+    this._applyPace(next);
+    this.logger.info('采集节奏已更新', this.getPace());
+    return this.getPace();
+  }
+
   async getStatus() {
     let dbStats = null;
     let dbError = null;
@@ -318,6 +425,7 @@ class Application {
       },
       cdp: this._cdpState,
       gate: this.gate.snapshot(),
+      pace: this.getPace(),
       autopilot: this.autopilot.snapshot(),
       autostart: this.autostart,
       collection: this.collection,
