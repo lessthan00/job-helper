@@ -77,7 +77,7 @@ UI 正确显示“需要登录”或“触发风控”，并同步更新侧栏�
 
 > 演示数据不是 BOSS 真实职位；仅用于 UI 验收。招聘者昵称/头衔是演示值，真实值来自列表接口。
 
-> 本次招聘者字段改动只完成了源码与测试验证；因为用户要求不再运行 `dist\BossJobHelper.exe`，本轮没有重新打包/启动该 exe。现有 `dist/` 仍是上一版。
+> 已重新构建 Console 版 `dist/BossJobHelper.exe`（包含招聘者字段、schema v2 迁移和可写目录回退）。双击没反应时运行 `dist\run-debug.cmd` 查看退出码与 `logs\boot.log`。
 
 ## 截图
 

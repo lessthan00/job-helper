@@ -14,16 +14,53 @@ function expandEnvironment(value) {
     .replace(/^~(?=$|[\\/])/, os.homedir());
 }
 
-function defaultHome() {
-  if (process.env.BOSS_HELPER_HOME) {
-    return path.resolve(expandEnvironment(process.env.BOSS_HELPER_HOME));
+function canWriteDir(dir) {
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    const probe = path.join(dir, `.write-probe-${process.pid}-${Date.now()}`);
+    fs.writeFileSync(probe, 'ok', 'utf8');
+    fs.unlinkSync(probe);
+    return true;
+  } catch {
+    return false;
   }
-  const localAppData =
-    process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
-  return path.join(localAppData, APP_DIR_NAME);
 }
 
-const home = defaultHome();
+function candidateHomes() {
+  const localAppData =
+    process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+  const portableRoot = process.pkg ? path.dirname(process.execPath) : APP_ROOT;
+  const list = [];
+
+  if (process.env.BOSS_HELPER_HOME) {
+    list.push({
+      path: path.resolve(expandEnvironment(process.env.BOSS_HELPER_HOME)),
+      source: 'env',
+    });
+  }
+  list.push({ path: path.join(localAppData, APP_DIR_NAME), source: 'localappdata' });
+  // 受限环境/便携运行：允许数据落到程序旁边，避免双击时因 AppData 不可写而直接失败。
+  list.push({ path: path.join(portableRoot, `${APP_DIR_NAME}-data`), source: 'portable' });
+  list.push({ path: path.join(os.homedir(), APP_DIR_NAME), source: 'userprofile' });
+  list.push({ path: path.join(os.tmpdir(), APP_DIR_NAME), source: 'temp' });
+  return list;
+}
+
+/**
+ * 优先 %LOCALAPPDATA%\BossJobHelper；如果该目录不可写（沙箱、企业策略、
+ * 便携运行），自动回退到程序旁的 BossJobHelper-data、用户目录或临时目录。
+ * 选择结果写入 paths.homeSource，方便日志/doctor 解释数据到底落在哪里。
+ */
+function selectHome() {
+  const candidates = candidateHomes();
+  for (const candidate of candidates) {
+    if (canWriteDir(candidate.path)) return candidate;
+  }
+  return candidates[0];
+}
+
+const selectedHome = selectHome();
+const home = selectedHome.path;
 
 /**
  * 所有可变数据都放在 %LOCALAPPDATA%\BossJobHelper 下。
@@ -32,6 +69,7 @@ const home = defaultHome();
 const paths = {
   appRoot: APP_ROOT,
   home,
+  homeSource: selectedHome.source,
   configPath:
     process.env.BOSS_HELPER_CONFIG ||
     path.join(APP_ROOT, 'config', 'settings.json'),

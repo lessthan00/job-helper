@@ -18,6 +18,43 @@ const { CdpBridge } = require('./cdp_bridge');
 
 const APP_TITLE = 'BOSS 职位整理助手';
 
+/**
+ * 极早期启动日志：在 config/logger/WebView2 初始化之前就写入，
+ * 用于诊断“双击 exe 没反应”这类没有控制台、也没有 app 日志的故障。
+ * 主目录不可写时回退到 %TEMP%。
+ */
+function bootLog(message, meta) {
+  let detail = '';
+  try {
+    if (meta !== undefined) detail = ` ${JSON.stringify(meta)}`;
+  } catch {
+    detail = ' [meta 无法序列化]';
+  }
+  const line = `[${new Date().toISOString()}] ${message}${detail}\n`;
+  const candidates = [
+    path.join(paths.home, 'logs', 'boot.log'),
+    path.join(process.env.TEMP || process.env.TMP || 'C:\\Windows\\Temp', 'boss-helper-boot.log'),
+  ];
+  for (const file of candidates) {
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.appendFileSync(file, line, 'utf8');
+      return file;
+    } catch {
+      // 尝试下一个位置
+    }
+  }
+  return null;
+}
+
+function writeConsole(stream, text) {
+  try {
+    if (stream && typeof stream.write === 'function') stream.write(text);
+  } catch {
+    // GUI 子系统/无控制台时 stdio 可能不可用
+  }
+}
+
 function printHelp() {
   process.stdout.write(`${APP_TITLE} v0.2.0\n\n`);
   process.stdout.write('用法：\n');
@@ -39,12 +76,14 @@ function parseArgs(argv) {
 }
 
 function showFatal(title, message) {
-  process.stderr.write(`\n[${title}]\n${message}\n\n`);
+  const logPath = bootLog(`FATAL: ${title}`, { message });
+  writeConsole(process.stderr, `\n[${title}]\n${message}\n\n`);
   if (process.env.CI || process.env.BOSS_HELPER_NO_DIALOG === '1') return;
   if (process.platform !== 'win32') return;
   try {
     const safeTitle = title.replace(/'/g, "''");
-    const safeMessage = message.replace(/'/g, "''");
+    const dialogMessage = logPath ? `${message}\n\n启动日志：${logPath}` : message;
+    const safeMessage = dialogMessage.replace(/'/g, "''");
     const script = [
       'Add-Type -AssemblyName PresentationFramework;',
       `[System.Windows.MessageBox]::Show('${safeMessage}','${safeTitle}',`,
@@ -135,19 +174,30 @@ function prepareCdpEnvironment(port) {
 }
 
 async function main() {
+  bootLog('main start', {
+    pid: process.pid,
+    execPath: process.execPath,
+    argv: process.argv.slice(2),
+    packaged: Boolean(process.pkg),
+    home: paths.home,
+    homeSource: paths.homeSource,
+  });
   const args = parseArgs(process.argv.slice(2));
   if (args.help) {
     printHelp();
     return 0;
   }
   if (args.version) {
-    process.stdout.write('0.2.0\n');
+    writeConsole(process.stdout, '0.2.0\n');
     return 0;
   }
   if (args.selfTest) {
-    return selfTest();
+    const code = selfTest();
+    bootLog('self-test finished', { code });
+    return code;
   }
 
+  bootLog('checking node version');
   const node = checkNodeVersion();
   if (!node.ok) {
     throw new AppError(
@@ -156,11 +206,15 @@ async function main() {
     );
   }
 
+  bootLog('loading config');
   const config = loadConfig();
   if (args.noBoss) config.app.openBossOnStart = false;
+  bootLog('ensuring runtime dirs', { home: paths.home });
   ensureRuntimeDirs();
 
+  bootLog('detecting WebView2');
   const webview = detectWebView2Runtime();
+  bootLog('WebView2 detected', { installed: webview.installed, version: webview.version });
   if (!webview.installed) {
     throw new WebView2MissingError(
       '未检测到 Microsoft Edge WebView2 Runtime。\n\n' +
@@ -177,8 +231,10 @@ async function main() {
     host: config.cdp.host,
   });
   prepareCdpEnvironment(port);
+  bootLog('CDP environment prepared', { port });
 
   const nativeHost = resolveNativeHostPath();
+  bootLog('native host resolved', { path: nativeHost });
   if (nativeHost) {
     // 始终使用仓库/安装目录自带的 host，避免被外部 WEBVIEW2_HOST 指向未知程序。
     process.env.WEBVIEW2_HOST = nativeHost;
@@ -193,7 +249,9 @@ async function main() {
     });
     if (!instance.acquired) {
       const existing = instance.existing || readJson(paths.runtimePath) || {};
-      process.stderr.write(
+      bootLog('single instance already running', existing);
+      writeConsole(
+        process.stderr,
         `${APP_TITLE} 已在运行（PID ${existing.pid || '未知'}，CDP 端口 ${existing.port || '未知'}）。\n` +
           '请切换到已打开的控制台窗口；如果确认没有窗口，请删除\n' +
           `${paths.lockPath}\n后重试。\n`,
@@ -202,6 +260,7 @@ async function main() {
     }
   }
 
+  bootLog('creating logger', { logDir: paths.logDir });
   const logger = new Logger({
     dir: paths.logDir,
     name: 'app',
@@ -214,10 +273,12 @@ async function main() {
   let application = null;
 
   try {
+    bootLog('opening database', { path: paths.dbPath });
     db = openDatabase({ dbPath: paths.dbPath, schemaPath: paths.schemaPath, logger });
     logger.info('数据库已就绪', { path: paths.dbPath, ...db.stats() });
 
     // 注意：必须在 require('webview-node') / 创建窗口之前设置 CDP 环境变量。
+    bootLog('loading webview-node');
     ({ WebView, app: webviewApp } = require('webview-node'));
 
     const token = crypto.randomBytes(24).toString('base64url');
@@ -243,7 +304,9 @@ async function main() {
       instance,
     });
 
+    bootLog('starting application');
     const started = await application.start();
+    bootLog('application started', { uiPort: started.uiPort });
     if (instance?.acquired) {
       updateRuntimeFile(paths.runtimePath, {
         port,
@@ -268,6 +331,7 @@ async function main() {
     process.on('SIGTERM', () => shutdown('SIGTERM'));
 
     process.on('uncaughtException', (error) => {
+      bootLog('uncaughtException', { message: error.message, stack: error.stack });
       logger.error('未捕获异常', { error });
       showFatal('应用发生未捕获异常', error.stack || error.message);
       application.shutdown('uncaughtException').catch(() => process.exit(1));
@@ -278,6 +342,7 @@ async function main() {
 
     return 0;
   } catch (error) {
+    bootLog('startup failed', { message: error.message, stack: error.stack });
     logger.error('启动失败', { error });
     if (db) db.close();
     if (instance?.acquired) {

@@ -4,7 +4,7 @@
 
 **当前状态：Round 2（阶段一列表采集）可运行。** 已完成独立 WebView2 窗口/私有 Profile/CDP、阶段一列表采集、SQLite `job_id` 去重与增量更新、本地筛选、勾选，以及招聘者昵称/头衔展示。尚未进入详情补全/导出（Round 3–4）。
 
-> 注意：`dist/` 里仍是上一版 0.2.0 产物，不包含本次招聘者字段改动；按你的要求，本轮没有再次运行/打开 `dist\BossJobHelper.exe`。需要新 exe 时再执行 `npm run build`。
+> 已重新构建 Console 版 `dist/BossJobHelper.exe`，包含招聘者字段、schema v2 迁移和可写目录自动回退。双击没反应时，请先运行 `dist\run-debug.cmd` 查看退出码和 `logs\boot.log`。
 
 ![控制台](docs/assets/round2-ui.png)
 
@@ -271,7 +271,8 @@ job_recruiter(
 ## 8. 构建 exe
 
 ```powershell
-npm run build
+npm run build       # 默认 Console 子系统：双击失败时能看到错误
+npm run build:gui   # 可选：Windows GUI 子系统，不弹控制台
 ```
 
 产物：
@@ -281,20 +282,23 @@ dist\
 ├── BossJobHelper.exe
 ├── native\webview2-host.exe
 ├── native\WebView2Loader.dll
+├── run-debug.cmd              # 双击排错：显示退出码和日志路径
 └── boss-job-helper-portable-win-x64.zip
 ```
 
-`native/` 必须与 exe 同层；不要只复制 exe。打包后脚本会自动执行 `BossJobHelper.exe --self-test`，检查快照内资源、`node:sqlite`、native host 和 config。构建脚本会把 PE 子系统从 Console 改为 Windows GUI，双击时只出现 WebView2 窗口，不会多一个黑色控制台；日志仍写入 `logs/`。
+`native/` 必须与 exe 同层；不要只复制 exe。打包后脚本会自动执行 `BossJobHelper.exe --self-test`，检查快照内资源、`node:sqlite`、native host 和 config。
+
+**默认使用 Console 子系统**。之前为了“不弹黑色控制台”改成 GUI 子系统，但在部分环境/杀软/无控制台启动场景下，双击失败时没有任何可见错误。现在默认保留控制台，并在 `dist` 放置 `run-debug.cmd`：双击它可以看到退出码、`logs\app-*.log` 和 `logs\boot.log` 路径。确认稳定后可用 `npm run build:gui` 去掉控制台。
 
 **实测体积**：
 
 | 文件 | 体积 |
 |---|---|
-| `BossJobHelper.exe` | 57 MB（59,840,424 bytes） |
+| `BossJobHelper.exe` | 57 MB（59,845,111 bytes） |
 | `native/webview2-host.exe` | 3.1 MB（3,251,915 bytes） |
 | `native/WebView2Loader.dll` | 161 KB（164,704 bytes） |
-| 解压后合计 | 60 MB（63,257,043 bytes） |
-| portable zip | 23 MB（24,540,953 bytes） |
+| 解压后合计 | 60 MB（63,261,730 bytes） |
+| portable zip | 23 MB（24,546,737 bytes） |
 
 体积优化说明：
 
@@ -315,13 +319,25 @@ node scripts/doctor.js --cdp   # 实测窗口 + CDP
 npm run init-db            # 初始化/检查 SQLite
 npm test                   # 单元测试（默认跳过真实 CDP）
 $env:BOSS_HELPER_INTEGRATION="1"; npm test   # 含真实 WebView2 CDP
-npm run build              # 打包 exe + zip
+npm run build              # 打包 exe + zip（Console 子系统，便于看错误）
+npm run build:gui          # 打包无控制台版本
 node src/main.js --self-test   # 不开窗口，检查资源/模块
+dist\run-debug.cmd         # 双击 exe 无反应时，用它看退出码和日志
 ```
 
 ---
 
 ## 10. 故障排查
+
+### 10.0 双击 exe 没反应
+
+先双击 `dist\run-debug.cmd`，它会：
+
+- 显示进程退出码；
+- 提示 `%LOCALAPPDATA%\BossJobHelper\logs\app-*.log`；
+- 提示 `%LOCALAPPDATA%\BossJobHelper\logs\boot.log`。
+
+`boot.log` 在 config/WebView2/数据库初始化之前写入，即使主日志没来得及创建也能看到启动到哪一步。若 exe 被 SmartScreen/杀软拦截，`run-debug.cmd` 通常会显示“找不到文件”或退出码非 0。
 
 ### 10.1 “Failed to create WebView2 Controller”
 

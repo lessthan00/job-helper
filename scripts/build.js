@@ -15,6 +15,9 @@ const hostSrc = path.join(root, 'node_modules', 'webview-node', 'bin', 'webview2
 const dllSrc = path.join(root, 'node_modules', 'webview-node', 'bin', 'WebView2Loader.dll');
 const dirOnly = process.argv.includes('--dir-only');
 const noCompress = process.argv.includes('--no-compress');
+// 默认保留 Console 子系统：双击时如果启动失败，用户能看到错误。
+// 需要“无黑色控制台”时显式加 --gui；这会把 PE 子系统改成 Windows GUI。
+const guiSubsystem = process.argv.includes('--gui');
 
 function fail(message) {
   process.stderr.write(`构建失败：${message}\n`);
@@ -23,6 +26,12 @@ function fail(message) {
 
 function ensureFile(file, label) {
   if (!fs.existsSync(file)) fail(`${label} 不存在：${file}`);
+}
+
+function copyDebugLauncher() {
+  const source = path.join(root, 'scripts', 'run-debug.cmd');
+  if (!fs.existsSync(source)) return;
+  fs.copyFileSync(source, path.join(dist, 'run-debug.cmd'));
 }
 
 function copyNative() {
@@ -93,7 +102,7 @@ function makeZip() {
   try { fs.unlinkSync(zipPath); } catch { /* ignore */ }
   const result = spawnSync(
     'tar.exe',
-    ['-a', '-c', '-f', zipPath, '-C', dist, 'BossJobHelper.exe', 'native'],
+    ['-a', '-c', '-f', zipPath, '-C', dist, 'BossJobHelper.exe', 'native', 'run-debug.cmd'],
     { cwd: root, encoding: 'utf8', windowsHide: true },
   );
   if (result.status !== 0) {
@@ -107,6 +116,7 @@ function main() {
   fs.mkdirSync(dist, { recursive: true });
   try { fs.unlinkSync(path.join(dist, 'README.md')); } catch { /* ignore */ }
   copyNative();
+  copyDebugLauncher();
 
   if (dirOnly) {
     process.stdout.write(`已准备 dist/native（${formatBytes(fs.statSync(path.join(nativeDir, 'webview2-host.exe')).size)} host）\n`);
@@ -131,8 +141,12 @@ function main() {
 
   if (!fs.existsSync(exePath)) fail('未生成 BossJobHelper.exe');
 
-  if (setWindowsGuiSubsystem(exePath)) {
-    process.stdout.write('已将 exe 切换为 Windows GUI 子系统（双击不弹控制台）\n');
+  if (guiSubsystem) {
+    if (setWindowsGuiSubsystem(exePath)) {
+      process.stdout.write('已将 exe 切换为 Windows GUI 子系统（双击不弹控制台）\n');
+    }
+  } else {
+    process.stdout.write('保留 Console 子系统：双击时若失败会显示错误控制台；可用 run-debug.cmd 查看退出码。\n');
   }
 
   // 打包后自检：验证 pkg 快照内资源、node:sqlite、原生 host 均可用。

@@ -91,8 +91,12 @@ class Logger {
 
     const line = JSON.stringify(entry);
     if (this.console) {
-      const stream = level === 'error' || level === 'warn' ? process.stderr : process.stdout;
-      stream.write(`${line}\n`);
+      try {
+        const stream = level === 'error' || level === 'warn' ? process.stderr : process.stdout;
+        if (stream && typeof stream.write === 'function') stream.write(`${line}\n`);
+      } catch {
+        // GUI 子系统/无控制台时 stdout/stderr 可能不可用；文件日志仍然有效。
+      }
     }
 
     if (this.dir) {

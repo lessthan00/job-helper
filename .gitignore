@@ -12,6 +12,7 @@ build/
 # local runtime data (never commit login state or collected jobs)
 .runtime/
 doctor-webview2-*/
+BossJobHelper-data/
 data/local/
 *.db
 *.db-wal

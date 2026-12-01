@@ -12,6 +12,7 @@
     "test": "node --test test/boss_api.test.js test/collector_basic.test.js test/db.test.js test/logger.test.js test/cdp_integration.test.js",
     "verify": "npm run test && npm run doctor",
     "build": "node scripts/build.js",
+    "build:gui": "node scripts/build.js --gui",
     "build:dir": "node scripts/build.js --dir-only"
   },
   "engines": {
