@@ -2,7 +2,7 @@
 
 > Windows 11 本机运行的 BOSS 直聘职位信息辅助整理工具。独立 WebView2 窗口复用真实登录态，Node.js 负责业务逻辑，SQLite 去重，按城市导出 JSON。
 
-**当前状态：v0.6.3 / Round 22 可运行。** 控制台只剩一页：持续采集 + 本地职位 + 导出/导入。手动采集、采集进度、接口体检已移除；首次运行默认开启自动采集，安装版默认写入开机自启；导出的 JSON 可在另一台机器/另一个人导入并按 `job_id` 去重合并。
+**当前状态：v0.6.4 / Round 23 可运行。** 侧栏新增“清理设备指纹”：退出登录、清空 WebView2 配置/缓存/localStorage/IndexedDB 后自动重启；职位库保留，网络/IP 不变。
 
 ![控制台](docs/assets/round2-ui.png)
 
@@ -18,6 +18,17 @@ BOSS 直聘的职位信息适合按城市、关键词、薪资、经验、学历
 2. 打开即自动采集：省份（全部城市）或城市 + 关键词，页数默认全部；
 3. 工具按限速在后台轮转更新列表和详情，你随时筛选查询；
 4. 导出 JSON 给别人，或导入别人分享的 JSON，按 `job_id` 自动去重。
+
+## 2. 清理设备指纹
+
+侧栏“操作”里有一键清理：
+
+1. 关闭 BOSS 窗口并退出登录；
+2. 删除 `%LOCALAPPDATA%\BossJobHelper\WebView2`（Cookie、localStorage、IndexedDB、缓存、GPU cache、Local State）；
+3. 自动重启，生成全新的 WebView2 配置；
+4. 职位库 `data\boss_jobs.db` 不动。
+
+只能重置浏览器侧设备标识；**IP/网络环境不会改变**，也不能保证绕过平台风控。清理后需要重新扫码登录。
 
 **只读、可见、本机运行。** 不自动打招呼、不投递、不发消息。按用户明确要求，保存列表页展示的招聘者昵称/头衔/活跃状态，仅用于本地识别与拉黑；不采集联系方式、头像或候选人信息。
 
@@ -144,7 +155,7 @@ npm run build -- --out-dir=dist-next   # exe 正在运行时输出到新目录�
 ```text
 dist\ 或 dist-next\
 ├── BossJobHelper.exe
-├── BossJobHelper-Setup-0.6.3.exe   # NSIS 安装包（双击即装）
+├── BossJobHelper-Setup-0.6.4.exe   # NSIS 安装包（双击即装）
 ├── native\webview2-host.exe
 ├── native\WebView2Loader.dll
 ├── run-debug.cmd              # 双击排错：显示退出码和日志路径
@@ -161,7 +172,7 @@ dist\ 或 dist-next\
 
 ```powershell
 # 方式一：NSIS 安装包（推荐）
-.\BossJobHelper-Setup-0.6.3.exe
+.\BossJobHelper-Setup-0.6.4.exe
 
 # 方式二：PowerShell 便携安装
 powershell -ExecutionPolicy Bypass -File .\install.ps1 -Desktop

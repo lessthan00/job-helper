@@ -15,7 +15,7 @@ SetCompressorDictSize 64
 !include "LogicLib.nsh"
 
 !ifndef APP_VERSION
-  !define APP_VERSION "0.6.3"
+  !define APP_VERSION "0.6.4"
 !endif
 !ifndef SRCDIR
   !define SRCDIR "..\dist"

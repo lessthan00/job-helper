@@ -1143,6 +1143,25 @@
     $('refresh-btn').addEventListener('click', () => refreshStatus());
     $('open-data-btn').addEventListener('click', openDataDir);
     $('quit-btn').addEventListener('click', quit);
+    $('reset-device-btn').addEventListener('click', async () => {
+      const ok = window.confirm(
+        '清理设备指纹会：\n\n' +
+          '· 关闭 BOSS 窗口并退出登录\n' +
+          '· 删除 WebView2 私有配置、缓存、localStorage/IndexedDB\n' +
+          '· 自动重启程序\n\n' +
+          '职位数据库不受影响；网络/IP 不会改变。\n\n继续？',
+      );
+      if (!ok) return;
+      const button = $('reset-device-btn');
+      button.disabled = true;
+      try {
+        await api('/api/device/reset', { method: 'POST', body: {} });
+        showToast('正在清理设备指纹并重启，稍等…');
+      } catch (error) {
+        button.disabled = false;
+        showToast(error.message || '清理失败', true);
+      }
+    });
     $('log-refresh').addEventListener('click', () => refreshStatus({ quiet: true }));
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) refreshStatus({ quiet: true });

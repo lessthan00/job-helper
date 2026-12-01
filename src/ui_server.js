@@ -297,6 +297,12 @@ function createUiServer({ uiDir, token, handlers, logger }) {
         return;
       }
 
+      if (req.method === 'POST' && pathname === '/api/device/reset') {
+        const data = await handlers.resetDevice();
+        sendJson(res, 200, { ok: true, data });
+        return;
+      }
+
       if (req.method === 'POST' && pathname === '/api/app/quit') {
         sendJson(res, 200, { ok: true, data: { quitting: true } });
         setImmediate(() => handlers.quit());

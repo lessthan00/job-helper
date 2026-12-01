@@ -20,7 +20,7 @@
         </div>
         <div class="topbar-right">
           <span class="pill pill-local"><span class="dot"></span> 本地 WebView2</span>
-          <span class="pill pill-version" id="app-version">v0.6.3</span>
+          <span class="pill pill-version" id="app-version">v0.6.4</span>
         </div>
       </header>
 
@@ -312,9 +312,10 @@
               <button type="button" class="btn btn-secondary" id="open-boss-btn">打开 BOSS 登录窗口</button>
               <button type="button" class="btn btn-ghost" id="refresh-btn">刷新状态</button>
               <button type="button" class="btn btn-ghost" id="open-data-btn">打开数据目录</button>
+              <button type="button" class="btn btn-danger-ghost" id="reset-device-btn">清理设备指纹</button>
               <button type="button" class="btn btn-danger-ghost" id="quit-btn">退出工具</button>
             </div>
-            <p class="action-note">关闭控制台窗口会同时关闭工具；BOSS 窗口关闭后登录态仍保留在私有目录中。</p>
+            <p class="action-note">清理设备指纹会退出 BOSS 登录、重建 WebView2 配置/缓存（设备标识），不影响职位库；网络/IP 不会改变。关闭控制台会退出工具。</p>
           </section>
 
           <section class="card log-card">

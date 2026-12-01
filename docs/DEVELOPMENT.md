@@ -604,3 +604,12 @@ tests 30 / pass 29 / fail 0 / skipped 1（真实 CDP 默认跳过，测试数含
 - 绿色胶囊 + 描边胶囊 + 刷新文字链接；
 - 修复 .btn 宽度继承导致的竖排；标题行 46px；
 - 截图 docs/assets/round22-tools.png；版本 0.6.3，安装包 16,996,990 bytes。
+
+---
+
+## Round 23 · 清理设备指纹（2026-12-01）
+
+- device_reset：删除 WebView2 profile（重试/改名兜底）+ 清理遗留 + 分离进程重启；
+- 侧栏按钮 + 确认弹窗；API /api/device/reset；
+- 临时 profile 实测 marker 清理、进程重启、职位库保留；
+- 版本 0.6.4，安装包 17,007,447 bytes。

@@ -10,6 +10,7 @@ const { queryJobs, getJobWithDetail } = require('./job_query');
 const { exportCityJobs } = require('./export');
 const { importJobsFromFiles } = require('./import_json');
 const { optimizeDatabase } = require('./maintenance');
+const { wipeProfileDir, cleanupStaleProfiles, spawnRestart } = require('./device_reset');
 const { resolveCity } = require('./boss_api');
 const { detectWebView2Runtime, formatBytes } = require('./runtime_check');
 const { paths, ensureRuntimeDirs } = require('./paths');
@@ -106,6 +107,8 @@ class Application {
 
   async start() {
     ensureRuntimeDirs();
+    const stale = cleanupStaleProfiles(paths.home);
+    if (stale.length) this.logger.info('已清理遗留的 WebView2 重置目录', { dirs: stale });
     const runtime = detectWebView2Runtime();
     if (!runtime.installed) {
       throw new AppError(
@@ -133,6 +136,7 @@ class Application {
         autopilotRunNow: () => this.autopilot.runNow(),
         autopilotBasic: () => this.autopilot.runBasicOnly(),
         optimizeDb: () => optimizeDatabase({ db: this.db, logger: this.logger }),
+        resetDevice: () => this.resetDevice(),
         autopilotResume: () => this.autopilot.resume(),
         regions: () => listProvinces(),
         autostartGet: () => this.autostart,
@@ -709,6 +713,23 @@ class Application {
     return { path: target };
   }
 
+  resetDevice() {
+    if (this.shuttingDown) {
+      throw new AppError('APP_SHUTTING_DOWN', '应用正在退出');
+    }
+    this.logger.warn('用户请求清理设备指纹，准备重启');
+    setTimeout(() => {
+      this.shutdown('device-reset').catch((error) => {
+        this.logger.error('清理设备指纹失败', { error });
+        process.exit(1);
+      });
+    }, 250);
+    return {
+      restarting: true,
+      message: '正在清理 WebView2 配置并重启；会退出 BOSS 登录，职位库不受影响',
+    };
+  }
+
   async shutdown(reason = 'unknown') {
     if (this.shuttingDown) return;
     this.shuttingDown = true;
@@ -733,8 +754,22 @@ class Application {
       }
     } catch { /* ignore */ }
 
+    if (reason === 'device-reset') {
+      try {
+        // 给 WebView2 子进程一点时间释放 profile 文件锁。
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        const result = await wipeProfileDir(paths.webviewProfileDir);
+        const stale = cleanupStaleProfiles(paths.home);
+        this.logger.info('设备指纹清理完成', { ...result, stale });
+        const pid = spawnRestart();
+        this.logger.info('已启动新的实例', { pid });
+      } catch (error) {
+        this.logger.error('清理设备指纹/重启失败', { error });
+      }
+    }
+
     this.logger.info('应用已退出');
-    setTimeout(() => process.exit(0), 250).unref?.();
+    setTimeout(() => process.exit(0), reason === 'device-reset' ? 1500 : 250).unref?.();
   }
 }
 
