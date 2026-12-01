@@ -2,7 +2,7 @@
 
 > Windows 11 本机运行的 BOSS 直聘职位信息辅助整理工具。独立 WebView2 窗口复用真实登录态，Node.js 负责业务逻辑，SQLite 去重，按城市导出 JSON。
 
-**当前状态：v0.4.0 / Round 9 可运行。** 持续采集支持“按省份（全部城市）”与“全部页（不限页数）”；控制台主界面收敛为：持续采集 + 本地职位 + 导出。请求闸门（串行 + 限速 + 预算 + 37/35 冷却持久化）与验证弹窗保持。原有的两阶段采集、SQLite 去重/增量、筛选、按城市导出、NSIS 安装包保持可用。
+**当前状态：v0.4.1 / Round 9 可运行。** 持续采集支持“按省份（全部城市）”与“全部页（不限页数）”；控制台主界面收敛为：持续采集 + 本地职位 + 导出。请求闸门（串行 + 限速 + 预算 + 37/35 冷却持久化）与验证弹窗保持。原有的两阶段采集、SQLite 去重/增量、筛选、按城市导出、NSIS 安装包保持可用。
 
 ![控制台](docs/assets/round2-ui.png)
 
@@ -300,6 +300,23 @@ app_meta(...)            -- schema_version / last_export_at
 
 招聘者信息独立放在 `job_recruiter`，不写入 `jobs_basic.raw_json`，删除职位时随外键级联删除；导出时按需带出。
 
+### 合并历史抓取数据
+
+如果之前用别的脚本跑过 `boss-jobs/` 这类目录（JSON + details + markdown），可以一次性并入当前库：
+
+```powershell
+npm run import:legacy -- --source ..\boss-jobs
+# 或指定库：node scripts/import-legacy.js --source ..\boss-jobs --db <path>
+```
+
+规则：
+
+- 历史数据的 `job_id` 是 16 位 hex，本工具用 `encrypt_job_id`；导入时自动按 `job_link` 里的 encrypt id 归一；
+- 列表字段 + 详情 JD 合并写入 `jobs_basic` / `jobs_detail`；有 JD 的置 `detail_fetched=1`；
+- 按 `job_id` 幂等 upsert，重复导入只更新；`first_seen_at` 取更早、`last_checked_at` 取更晚；
+- 历史数据里的 `boss_name` 实际是公司名，因此不写入招聘者姓名，只保留头衔/活跃状态；
+- 2026-12-01 实测：导入 895 条（含重复），新增 731，更新 164，最终 821 职位 / 630 详情。
+
 ---
 
 ## 7. 配置
@@ -334,7 +351,7 @@ npm run build -- --out-dir=dist-next   # exe 正在运行时输出到新目录�
 ```text
 dist\ 或 dist-next\
 ├── BossJobHelper.exe
-├── BossJobHelper-Setup-0.4.0.exe   # NSIS 安装包（双击即装）
+├── BossJobHelper-Setup-0.4.1.exe   # NSIS 安装包（双击即装）
 ├── native\webview2-host.exe
 ├── native\WebView2Loader.dll
 ├── run-debug.cmd              # 双击排错：显示退出码和日志路径
@@ -351,18 +368,18 @@ dist\ 或 dist-next\
 
 | 文件 | 体积 |
 |---|---|
-| `BossJobHelper.exe` | 57.1 MiB（59,929,971 bytes） |
+| `BossJobHelper.exe` | 57.1 MiB（59,929,949 bytes） |
 | `native/webview2-host.exe` | 3.1 MiB（3,251,915 bytes） |
 | `native/WebView2Loader.dll` | 161 KiB（164,704 bytes） |
-| 安装后合计 | 60.4 MiB（63,346,590 bytes） |
-| portable zip | 23.4 MiB（24,632,012 bytes） |
-| **NSIS 安装包** | **16.2 MiB（16,988,998 bytes）** |
+| 安装后合计 | 60.4 MiB（63,346,568 bytes） |
+| portable zip | 23.4 MiB（24,631,982 bytes） |
+| **NSIS 安装包** | **16.2 MiB（16,986,235 bytes）** |
 
 安装（无需管理员）：
 
 ```powershell
 # 方式一：NSIS 安装包（推荐）
-.\BossJobHelper-Setup-0.4.0.exe
+.\BossJobHelper-Setup-0.4.1.exe
 
 # 方式二：PowerShell 便携安装
 powershell -ExecutionPolicy Bypass -File .\install.ps1 -Desktop
@@ -394,6 +411,7 @@ npm test                   # 单元测试（默认跳过真实 CDP）
 $env:BOSS_HELPER_INTEGRATION="1"; npm test   # 含真实 WebView2 CDP
 npm run build              # 打包 exe + zip（Console 子系统，便于看错误）
 npm run build:installer    # 追加 NSIS 安装包 Setup.exe
+npm run import:legacy -- --source ..\boss-jobs   # 合并历史抓取数据
 npm run build:gui          # 打包无控制台版本
 node src/main.js --self-test   # 不开窗口，检查资源/模块
 dist\run-debug.cmd         # 双击 exe 无反应时，用它看退出码和日志
@@ -463,7 +481,7 @@ WebView2 无法在指定的 `userDataFolder` 创建控制器。常见原因：
 1. 安装 Node.js ≥ 22.13（源码运行）或直接用安装包/打包产物；
 2. 确认 WebView2 Runtime 存在（Win11 通常自带）；
 3. 源码：复制仓库 → `npm install` → `npm start`；
-4. 安装包：复制 `BossJobHelper-Setup-0.4.0.exe` 到目标机 → 双击安装；
+4. 安装包：复制 `BossJobHelper-Setup-0.4.1.exe` 到目标机 → 双击安装；
 5. 便携版：复制整个 `dist`（含 `native/`）→ 双击 `BossJobHelper.exe`；
 6. 登录态不随仓库迁移；首次在新机器上重新扫码；
 7. 如需带走数据，复制 `%LOCALAPPDATA%\BossJobHelper\data\`（不要把 `WebView2\` 目录跨机器复制）。

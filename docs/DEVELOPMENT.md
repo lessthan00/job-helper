@@ -469,3 +469,14 @@ tests 30 / pass 29 / fail 0 / skipped 1（真实 CDP 默认跳过，测试数含
 ### 已知
 
 - 全省巡检在小时预算下会跨小时完成；城市分页中断后会从第 1 页重跑（按 job_id 去重）。
+
+---
+
+## Round 9.1 · 合并历史抓取数据（2026-12-01）
+
+- 新增 `scripts/import-legacy.js` / `npm run import:legacy`：把 `boss-jobs/` 的 JSON + details 并入 SQLite；
+- 历史 `job_id`（16 hex）与工具 `job_id`（encrypt_job_id）按 `job_link` 归一，幂等 upsert；
+- 详情 JD 写入 `jobs_detail`，`detail_fetched=1`；招聘者只保留头衔/活跃状态；
+- 新增 `filter-city` 输入，默认显示全部城市（原来默认“上海”导致合并后列表为空）；
+- 实测：895 条输入，新增 731、更新 164，最终 821 职位 / 630 详情（深圳 307、成都 302、绵阳 136、德阳 51、宜宾 25）；
+- 版本 0.4.1；exe 59,929,949 bytes，安装包 16,986,235 bytes。

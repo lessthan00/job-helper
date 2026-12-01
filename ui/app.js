@@ -57,7 +57,7 @@
     jobsMeta: null,
     jobsLoading: false,
     filters: {
-      city: '上海',
+      city: '',
       keyword: '',
       company: '',
       salary: '',
@@ -593,7 +593,6 @@
       const signature = `${c.id}:${c.state}:${c.finishedAt}`;
       if (state.lastCollectionSignature !== signature) {
         state.lastCollectionSignature = signature;
-        state.filters.city = c.city || state.filters.city;
         if (c.state === 'completed') {
           loadJobs({ quiet: true });
         }
@@ -745,7 +744,7 @@
     if (state.jobsLoading) return;
     state.jobsLoading = true;
     try {
-      const city = state.filters.city || $('collect-city').value.trim();
+      const city = $('filter-city').value.trim();
       const params = new URLSearchParams({
         city,
         keyword: state.filters.keyword || '',
@@ -952,6 +951,7 @@
       state.collection = collection;
       state.lastCollectionSignature = null;
       state.filters.city = city;
+      $('filter-city').value = city;
       $('export-city').value = city;
       state.selected.clear();
       state.page = 1;
@@ -1051,7 +1051,7 @@
   function applyFilters(event) {
     event.preventDefault();
     state.filters = {
-      city: $('collect-city').value.trim(),
+      city: $('filter-city').value.trim(),
       keyword: $('filter-keyword').value.trim(),
       company: $('filter-company').value.trim(),
       salary: $('filter-salary').value,
@@ -1063,13 +1063,14 @@
   }
 
   function resetFilters() {
+    $('filter-city').value = '';
     $('filter-keyword').value = '';
     $('filter-company').value = '';
     $('filter-salary').value = '';
     $('filter-experience').value = '';
     $('filter-degree').value = '';
     state.filters = {
-      city: $('collect-city').value.trim(),
+      city: '',
       keyword: '',
       company: '',
       salary: '',
