@@ -102,7 +102,7 @@ function createUiServer({ uiDir, token, handlers, logger }) {
           ...(fileName === 'index.html'
             ? {
                 'Content-Security-Policy':
-                  "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+                  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
               }
             : {}),
         });
@@ -148,13 +148,6 @@ function createUiServer({ uiDir, token, handlers, logger }) {
 
       if (req.method === 'POST' && pathname === '/api/boss/open') {
         const data = await handlers.openBossWindow();
-        sendJson(res, 200, { ok: true, data });
-        return;
-      }
-
-      if (req.method === 'POST' && pathname === '/api/session/check') {
-        const body = await readJson(req);
-        const data = await handlers.checkSession(body);
         sendJson(res, 200, { ok: true, data });
         return;
       }
@@ -220,32 +213,6 @@ function createUiServer({ uiDir, token, handlers, logger }) {
       if (req.method === 'POST' && pathname === '/api/autostart') {
         const body = await readJson(req);
         const data = await handlers.autostartSet(body);
-        sendJson(res, 200, { ok: true, data });
-        return;
-      }
-
-      if (req.method === 'POST' && pathname === '/api/collect/start') {
-        const body = await readJson(req);
-        const data = await handlers.startCollection(body);
-        sendJson(res, 202, { ok: true, data });
-        return;
-      }
-
-      if (req.method === 'POST' && pathname === '/api/collect/cancel') {
-        const data = await handlers.cancelCollection();
-        sendJson(res, 200, { ok: true, data });
-        return;
-      }
-
-      if (req.method === 'POST' && pathname === '/api/detail/start') {
-        const body = await readJson(req);
-        const data = await handlers.startDetail(body);
-        sendJson(res, 202, { ok: true, data });
-        return;
-      }
-
-      if (req.method === 'POST' && pathname === '/api/detail/cancel') {
-        const data = await handlers.cancelDetail();
         sendJson(res, 200, { ok: true, data });
         return;
       }

@@ -492,3 +492,18 @@ tests 30 / pass 29 / fail 0 / skipped 1（真实 CDP 默认跳过，测试数含
 - CLI `scripts/import-json.js` 支持文件或 `--dir`；
 - 测试 46 / 通过 45 / 跳过 1；新增导入去重用例；
 - 打包 exe 59,934,830 bytes，安装包 16,994,772 bytes。
+
+---
+
+## Round 11 · 稳定性优化（2026-12-01）
+
+- 修复 CSP 拦截 inline style 导致进度条不更新（style-src 放开 unsafe-inline）；
+- AutoPilot loop 增加 `_loopQueued`/`_loopRunning`，防止重复定时器；
+- `_active` 布尔改为 `_activeCount` 计数，省份嵌套任务不会提前释放；
+- 无效省份直接停用条件，不再进入 attention 循环；
+- 详情连续 3 批失败暂停 30 分钟；
+- `WatchStore.due` 改为时间戳比较；
+- AutoPilot 同步 `session.lastCheck`，控制台登录状态不再长期“尚未检测”；
+- 删除控制台约 295 行死代码与后端手动接口，`$('id')` 缺失为 0；
+- 测试 49 / 通过 48 / 跳过 1；真实 834 条库 UI 烟测无异常，jobs API 32ms；
+- 打包 exe 59,928,176 bytes，安装包 16,986,183 bytes。

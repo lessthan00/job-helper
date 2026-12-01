@@ -130,14 +130,22 @@ class WatchStore {
 
   /** 取一条到期的监控条件；intervalMinutes 为两次同一条件的最小间隔。 */
   due(now, intervalMinutes) {
-    const threshold = new Date(
-      new Date(now).getTime() - Math.max(1, intervalMinutes) * 60 * 1000,
-    ).toISOString();
-    // DB 里是带时区的本地时间；这里统一用同一时区格式比较。
-    const { isoWithOffset } = require('./time');
-    const localThreshold = isoWithOffset(new Date(threshold));
-    const row = this.stmt.due.get(localThreshold);
-    return row ? this._map(row) : null;
+    // 用时间戳比较，避免时区/夏令时变化导致字符串比较错乱。
+    const nowMs = new Date(now).getTime();
+    const threshold = nowMs - Math.max(1, intervalMinutes) * 60 * 1000;
+    const candidates = this.list()
+      .filter((item) => item.enabled)
+      .filter((item) => {
+        if (!item.lastRunAt) return true;
+        const last = Date.parse(item.lastRunAt);
+        return Number.isNaN(last) ? true : last <= threshold;
+      })
+      .sort((a, b) => {
+        const ta = a.lastRunAt ? Date.parse(a.lastRunAt) : 0;
+        const tb = b.lastRunAt ? Date.parse(b.lastRunAt) : 0;
+        return ta - tb || a.id - b.id;
+      });
+    return candidates[0] || null;
   }
 
   pendingDetailCount(city) {

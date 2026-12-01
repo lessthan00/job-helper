@@ -65,7 +65,6 @@
       degree: '',
     },
     page: 1,
-    selected: new Set(),
     regions: [],
   };
 
@@ -297,92 +296,6 @@
       item.append(time, text);
       list.appendChild(item);
     }
-  }
-
-  function renderCollection(collection) {
-    if (!$('collect-badge')) return;
-    const c = collection || null;
-    state.collection = c;
-    const badge = $('collect-badge');
-    const bar = $('collect-bar');
-    const startBtn = $('collect-btn');
-    const stopBtn = $('stop-btn');
-    const active = Boolean(c && ACTIVE_COLLECTION_STATES.has(c.state));
-
-    if (!c) {
-      badge.textContent = '未开始';
-      badge.className = 'state-badge state-unknown';
-      $('collect-sub').textContent = '还没有开始采集';
-      $('collect-pages-done').textContent = '0 / 0';
-      $('collect-requests').textContent = '0';
-      $('collect-inserted').textContent = '0';
-      $('collect-updated').textContent = '0';
-      $('collect-message').textContent = '等待你输入城市和关键词。';
-      bar.style.width = '0%';
-    } else {
-      const meta = COLLECTION_META[c.state] || COLLECTION_META.error;
-      badge.textContent = meta.label;
-      badge.className = `state-badge ${meta.badge}`;
-      const pagesText = Number(c.pagesRequested) === 0 ? '全部页' : `${c.pagesRequested} 页`;
-      $('collect-sub').textContent = `${c.city || '—'} · ${c.keyword || '全部职位'} · ${pagesText}`;
-      $('collect-pages-done').textContent = Number(c.pagesRequested) === 0
-        ? `${c.pagesDone || 0} / 全部`
-        : `${c.pagesDone || 0} / ${c.pagesRequested}`;
-      $('collect-requests').textContent = String(c.requests || 0);
-      $('collect-inserted').textContent = String(c.inserted || 0);
-      $('collect-updated').textContent = String(c.updated || 0);
-      $('collect-message').textContent = c.message || '—';
-      const ratio = c.pagesRequested ? Math.min(1, (c.pagesDone || 0) / c.pagesRequested) : 0;
-      bar.style.width = `${Math.round(ratio * 100)}%`;
-    }
-
-    for (const id of ['collect-city', 'collect-keyword', 'collect-pages']) {
-      $(id).disabled = active;
-    }
-    startBtn.disabled = active;
-    startBtn.querySelector('.btn-label').textContent = active ? '采集中…' : '开始采集';
-    stopBtn.disabled = !active;
-    stopBtn.textContent = c?.state === 'cancelling' ? '停止中…' : '停止';
-  }
-
-  function renderDetail(detail) {
-    if (!$('detail-badge')) return;
-    const d = detail || null;
-    state.detail = d;
-    const badge = $('detail-badge');
-    const bar = $('detail-bar');
-    const stopBtn = $('detail-stop');
-    const active = Boolean(d && ACTIVE_DETAIL_STATES.has(d.state));
-
-    if (!d) {
-      badge.textContent = '未开始';
-      badge.className = 'state-badge state-unknown';
-      $('detail-sub').textContent = '勾选职位后，逐条补全 JD、福利、公司规模和招聘者状态';
-      $('detail-total').textContent = '0';
-      $('detail-processed').textContent = '0';
-      $('detail-succeeded').textContent = '0';
-      $('detail-failed').textContent = '0';
-      $('detail-message').textContent = '等待勾选职位。';
-      bar.style.width = '0%';
-    } else {
-      const meta = DETAIL_META[d.state] || DETAIL_META.error;
-      badge.textContent = meta.label;
-      badge.className = `state-badge ${meta.badge}`;
-      $('detail-sub').textContent = d.total
-        ? `本次 ${d.total} 条${d.skipped ? ` · 跳过 ${d.skipped} 条已补全` : ''} · 请求 ${d.requests || 0} 次`
-        : `勾选职位后开始补全${d.skipped ? `（已跳过 ${d.skipped} 条）` : ''}`;
-      $('detail-total').textContent = String(d.total || 0);
-      $('detail-processed').textContent = String(d.processed || 0);
-      $('detail-succeeded').textContent = String(d.succeeded || 0);
-      $('detail-failed').textContent = String((d.failed || 0) + (d.unavailable || 0));
-      $('detail-message').textContent = d.message || '—';
-      const ratio = d.total ? Math.min(1, (d.processed || 0) / d.total) : 0;
-      bar.style.width = `${Math.round(ratio * 100)}%`;
-    }
-
-    stopBtn.disabled = !active || d?.state === 'cancelling';
-    stopBtn.textContent = d?.state === 'cancelling' ? '停止中…' : '停止详情';
-    updateSelection();
   }
 
   function renderGate(gate) {
@@ -644,102 +557,6 @@
   }
 
   // ---------------------------------------------------------------- diagnose
-  function metric(id, value) {
-    $(id).textContent = value === undefined || value === null || value === '' ? '—' : String(value);
-  }
-
-  function renderSample(sample) {
-    const wrap = $('sample-wrap');
-    const list = $('sample-list');
-    list.textContent = '';
-    if (!Array.isArray(sample) || sample.length === 0) {
-      wrap.classList.add('hidden');
-      return;
-    }
-    wrap.classList.remove('hidden');
-    for (const job of sample) {
-      const item = document.createElement('div');
-      item.className = 'sample-item';
-      const left = document.createElement('div');
-      left.className = 'sample-name';
-      left.textContent = job.job_name || '(未命名职位)';
-      const company = document.createElement('span');
-      company.className = 'sample-company';
-      company.textContent = job.brand_name ? ` · ${job.brand_name}` : '';
-      left.appendChild(company);
-      const salary = document.createElement('div');
-      salary.className = 'sample-salary';
-      salary.textContent = job.salary_desc || '薪资面议';
-      item.append(left, salary);
-      list.appendChild(item);
-    }
-  }
-
-  function renderResult(result) {
-    $('result-empty').classList.add('hidden');
-    $('result-content').classList.remove('hidden');
-
-    const key = result.state || result.kind || 'api_error';
-    const meta = RESULT_META[key] || RESULT_META.api_error;
-    const badge = $('result-badge');
-    badge.textContent = meta.label;
-    badge.className = `state-badge ${meta.badge}`;
-
-    $('result-headline').textContent = meta.headline;
-    $('result-message').textContent = result.message || '没有更多信息';
-    metric('metric-code', result.code);
-    metric('metric-count', result.total ?? result.jobCount ?? (Array.isArray(result.sample) ? result.sample.length : '—'));
-    metric('metric-latency', result.elapsedMs !== undefined ? `${result.elapsedMs} ms` : '—');
-    metric('metric-city', result.city?.name || result.city || '—');
-
-    renderSample(result.sample);
-    const hint = $('result-hint');
-    hint.textContent = meta.hint || '';
-  }
-
-  function setChecking(isChecking) {
-    state.checking = isChecking;
-    const button = $('check-btn');
-    button.disabled = isChecking;
-    button.classList.toggle('is-loading', isChecking);
-    button.querySelector('.btn-label').textContent = isChecking ? '检测中…' : '测试列表接口';
-  }
-
-  async function runCheck(event) {
-    event.preventDefault();
-    if (state.checking) return;
-    const city = $('city').value;
-    const keyword = $('keyword').value.trim();
-    if (!city) {
-      showToast('请选择城市', true);
-      return;
-    }
-    setChecking(true);
-    try {
-      const result = await api('/api/session/check', {
-        method: 'POST',
-        body: { city, keyword },
-      });
-      renderResult(result);
-      if (result.state === 'logged_in' || result.state === 'success') {
-        showToast(`连接正常，返回 ${result.total ?? 0} 条职位样本`);
-      } else {
-        showToast(result.message || '检测完成，但登录态未通过', true);
-      }
-      refreshStatus({ quiet: true });
-    } catch (error) {
-      showToast(error.message, true);
-      renderResult({
-        state: 'api_error',
-        code: error.code || null,
-        message: error.message,
-      });
-    } finally {
-      setChecking(false);
-    }
-  }
-
-  // ---------------------------------------------------------------- collect
   async function loadJobs({ quiet = false } = {}) {
     if (state.jobsLoading) return;
     state.jobsLoading = true;
@@ -791,7 +608,6 @@
       $('prev-page').disabled = true;
       $('next-page').disabled = true;
       $('jobs-sub').textContent = '还没有加载职位';
-      updateSelection();
       return;
     }
 
@@ -821,7 +637,6 @@
         ? '还没有本地职位。先在 BOSS 窗口扫码登录，然后开始采集。'
         : '没有匹配当前筛选条件的职位，试试放宽条件。';
       tbody.textContent = '';
-      updateSelection();
       return;
     }
 
@@ -891,108 +706,6 @@
       tr.appendChild(detailCell);
 
       tbody.appendChild(tr);
-    }
-    updateSelection();
-  }
-
-  function updateSelection() {
-    if (!$('selected-count')) return;
-    $('selected-count').textContent = String(state.selected.size);
-    const detailActive = Boolean(state.detail && ACTIVE_DETAIL_STATES.has(state.detail.state));
-    $('detail-next').disabled = state.selected.size === 0 || detailActive;
-    $('detail-next').textContent = detailActive ? '详情补全中…' : '补全未完成详情';
-
-    const visible = state.jobs.map((job) => job.job_id);
-    const selectedVisible = visible.filter((id) => state.selected.has(id));
-    const selectAll = $('select-all');
-    selectAll.checked = visible.length > 0 && selectedVisible.length === visible.length;
-    selectAll.indeterminate = selectedVisible.length > 0 && selectedVisible.length < visible.length;
-  }
-
-  async function startCollection(event) {
-    event.preventDefault();
-    if (state.collection && ACTIVE_COLLECTION_STATES.has(state.collection.state)) return;
-
-    const city = $('collect-city').value.trim();
-    const keyword = $('collect-keyword').value.trim();
-    const pages = Number($('collect-pages').value);
-    if (!city) {
-      showToast('城市为必填项', true);
-      return;
-    }
-
-    const button = $('collect-btn');
-    button.disabled = true;
-    button.classList.add('is-loading');
-    button.querySelector('.btn-label').textContent = '启动中…';
-
-    try {
-      const collection = await api('/api/collect/start', {
-        method: 'POST',
-        body: { city, keyword, pages },
-      });
-      state.collection = collection;
-      state.lastCollectionSignature = null;
-      state.filters.city = city;
-      $('filter-city').value = city;
-      $('export-city').value = city;
-      state.selected.clear();
-      state.page = 1;
-      renderCollection(collection);
-      showToast('采集已启动，请保持 BOSS 窗口可见');
-      refreshStatus({ quiet: true });
-    } catch (error) {
-      showToast(error.message, true);
-      renderCollection(state.collection);
-    } finally {
-      button.classList.remove('is-loading');
-      if (!state.collection || !ACTIVE_COLLECTION_STATES.has(state.collection.state)) {
-        button.disabled = false;
-        button.querySelector('.btn-label').textContent = '开始采集';
-      }
-    }
-  }
-
-  async function stopCollection() {
-    try {
-      const collection = await api('/api/collect/cancel', { method: 'POST' });
-      state.collection = collection;
-      renderCollection(collection);
-      showToast('正在停止采集…');
-    } catch (error) {
-      showToast(error.message, true);
-    }
-  }
-
-  async function startDetail() {
-    const jobIds = [...state.selected];
-    if (jobIds.length === 0) {
-      showToast('请先勾选要补全的职位', true);
-      return;
-    }
-    try {
-      const detail = await api('/api/detail/start', {
-        method: 'POST',
-        body: { jobIds },
-      });
-      state.detail = detail;
-      state.lastDetailSignature = null;
-      renderDetail(detail);
-      showToast(`已启动详情补全：${jobIds.length} 条`);
-      refreshStatus({ quiet: true });
-    } catch (error) {
-      showToast(error.message, true);
-    }
-  }
-
-  async function stopDetail() {
-    try {
-      const detail = await api('/api/detail/cancel', { method: 'POST' });
-      state.detail = detail;
-      renderDetail(detail);
-      showToast('正在停止详情补全…');
-    } catch (error) {
-      showToast(error.message, true);
     }
   }
 
@@ -1070,19 +783,6 @@
     if (next < 1 || next > state.jobsMeta.totalPages) return;
     state.page = next;
     loadJobs();
-  }
-
-  function setTab(tab) {
-    state.tab = tab;
-    for (const key of ['collect', 'diagnose']) {
-      const button = $(`tab-${key}`);
-      const panel = $(`panel-${key}`);
-      const active = key === tab;
-      button.classList.toggle('is-active', active);
-      button.setAttribute('aria-selected', active ? 'true' : 'false');
-      panel.classList.toggle('hidden', !active);
-    }
-    if (tab === 'collect' && !state.jobsMeta) loadJobs({ quiet: true });
   }
 
   async function chooseExportDir() {

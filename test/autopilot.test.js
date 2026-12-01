@@ -144,6 +144,112 @@ test('AutoPilot：省份条件会展开城市并保留 cursor', async () => {
   }
 });
 
+test('AutoPilot：省份中途遇到 37 会保存 cursor，恢复后从下一个城市继续', async () => {
+  const ctx = setup();
+  try {
+    ctx.store.add({
+      city: '四川省',
+      province: '四川省',
+      cityCode: null,
+      keyword: '嵌入式',
+      pages: 0,
+      scope: 'province',
+    });
+    let calls = 0;
+    ctx.app.collector.run = async (options) => {
+      calls += 1;
+      ctx.calls.list.push(options);
+      if (calls === 1) {
+        return { state: 'login_required', message: '需要重新登录', inserted: 0, updated: 0 };
+      }
+      return { state: 'completed', message: 'ok', inserted: 0, updated: 0 };
+    };
+    ctx.autopilot.enabled = true;
+    ctx.autopilot._stopped = false;
+    ctx.autopilot._warmupUntil = 0;
+    await ctx.autopilot._tick();
+    assert.equal(ctx.autopilot.state, 'attention');
+    assert.equal(ctx.store.list()[0].cursor, 1);
+    assert.equal(ctx.autopilot.isRunningTask(), false);
+
+    ctx.autopilot.resume();
+    ctx.autopilot._warmupUntil = 0;
+    await ctx.autopilot._tick();
+    assert.ok(ctx.calls.list.length >= 2);
+    assert.equal(ctx.calls.list[1].city, '自贡');
+  } finally {
+    finish(ctx);
+  }
+});
+
+test('AutoPilot：无效省份会停用条件而不是反复弹窗', async () => {
+  const ctx = setup();
+  try {
+    ctx.store.add({
+      city: '不存在省',
+      province: '不存在省',
+      cityCode: null,
+      keyword: '',
+      pages: 0,
+      scope: 'province',
+    });
+    ctx.autopilot.enabled = true;
+    ctx.autopilot._stopped = false;
+    ctx.autopilot._warmupUntil = 0;
+    await ctx.autopilot._tick();
+    assert.equal(ctx.calls.list.length, 0);
+    assert.equal(ctx.calls.focus, 0);
+    assert.equal(ctx.store.list()[0].enabled, false);
+  } finally {
+    finish(ctx);
+  }
+});
+
+test('AutoPilot：并行调用 _loop 不会重复执行 tick', async () => {
+  const ctx = setup();
+  try {
+    ctx.autopilot._stopped = false;
+    let ticks = 0;
+    ctx.autopilot._tick = async () => {
+      ticks += 1;
+      await new Promise((r) => setTimeout(r, 20));
+    };
+    await Promise.all([ctx.autopilot._loop(), ctx.autopilot._loop()]);
+    ctx.autopilot.stop();
+    assert.equal(ticks, 1);
+  } finally {
+    finish(ctx);
+  }
+});
+
+test('AutoPilot：详情连续失败 3 批后暂停 30 分钟', async () => {
+  const ctx = setup();
+  try {
+    ctx.store.add({ city: '成都', keyword: '', pages: 0 });
+    ctx.db.db
+      .prepare(
+        `INSERT INTO jobs_basic(job_id, security_id, job_name, city_name, first_seen_at, last_checked_at)
+         VALUES ('bad-1', 'sec', '失败职位', '成都', '2026-12-01T10:00:00+08:00', '2026-12-01T10:00:00+08:00')`,
+      )
+      .run();
+    ctx.app.detailCollector.run = async () => ({
+      state: 'failed',
+      succeeded: 0,
+      failed: 1,
+      message: '连续失败',
+    });
+    ctx.autopilot.enabled = true;
+    ctx.autopilot._stopped = false;
+    for (let i = 0; i < 3; i += 1) {
+      await ctx.autopilot._runDetailBatch('成都');
+    }
+    assert.equal(ctx.autopilot.state, 'waiting');
+    assert.ok(ctx.autopilot.nextRunAt > Date.now());
+  } finally {
+    finish(ctx);
+  }
+});
+
 test('AutoPilot：列表返回 login_required 时进入注意状态并聚焦窗口', async () => {
   const ctx = setup();
   try {

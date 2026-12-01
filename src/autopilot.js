@@ -52,12 +52,15 @@ class AutoPilot {
     this.lastResult = null;
     this._stopped = true;
     this._timer = null;
-    this._active = false;
+    this._loopRunning = false;
+    this._loopQueued = false;
+    this._activeCount = 0;
     this._runNow = false;
     this._probeAttempts = 0;
     this._probeAt = 0;
     this._warmupUntil = 0;
     this._lastDetailAt = 0;
+    this._detailFailCount = 0;
     this._startedAt = null;
   }
 
@@ -94,6 +97,7 @@ class AutoPilot {
     this._stopped = true;
     if (this._timer) clearTimeout(this._timer);
     this._timer = null;
+    this._loopQueued = false;
   }
 
   setEnabled(enabled) {
@@ -191,8 +195,16 @@ class AutoPilot {
     return this.snapshot();
   }
 
+  _beginTask() {
+    this._activeCount += 1;
+  }
+
+  _endTask() {
+    this._activeCount = Math.max(0, this._activeCount - 1);
+  }
+
   isRunningTask() {
-    return this._active;
+    return this._activeCount > 0;
   }
 
   snapshot() {
@@ -214,17 +226,28 @@ class AutoPilot {
   }
 
   _wake() {
+    if (this._stopped) return;
     if (this._timer) {
       clearTimeout(this._timer);
       this._timer = null;
     }
-    if (this._stopped) return;
-    // 直接进入下一轮，不等待固定 tick。
-    setImmediate(() => this._loop());
+    // 合并高频唤醒：同一时刻最多排队一个 loop。
+    if (this._loopQueued) return;
+    this._loopQueued = true;
+    setImmediate(() => {
+      this._loopQueued = false;
+      this._loop();
+    });
   }
 
   async _loop() {
     if (this._stopped) return;
+    if (this._loopRunning) {
+      // 正在跑的 loop 会负责安排下一轮，避免并行 loop 叠加定时器。
+      this._loopQueued = true;
+      return;
+    }
+    this._loopRunning = true;
     if (this._timer) {
       clearTimeout(this._timer);
       this._timer = null;
@@ -235,15 +258,21 @@ class AutoPilot {
       this.logger.error('自动采集循环异常', { error });
       this.state = 'idle';
       this.message = `自动采集异常：${error.message || error}`;
+    } finally {
+      this._loopRunning = false;
     }
     if (this._stopped) return;
-    const delay = this._nextDelay();
-    this._timer = setTimeout(() => this._loop(), delay);
+    if (this._loopQueued) {
+      this._loopQueued = false;
+      setImmediate(() => this._loop());
+      return;
+    }
+    this._timer = setTimeout(() => this._loop(), this._nextDelay());
   }
 
   _nextDelay() {
     if (!this.enabled) return 30000;
-    if (this._active) return 5000;
+    if (this._activeCount > 0) return 5000;
     const now = Date.now();
     if (this.attention) return Math.max(5000, Math.min(60000, this._probeAt - now));
     if (this.nextRunAt) return Math.max(3000, Math.min(60000, this.nextRunAt - now));
@@ -257,7 +286,7 @@ class AutoPilot {
       this.nextRunAt = null;
       return;
     }
-    if (this._active) return;
+    if (this._activeCount > 0) return;
     if (Date.now() < this._warmupUntil) {
       this.state = 'warmup';
       this.message = '启动预热中，稍后开始自动巡检…';
@@ -303,7 +332,12 @@ class AutoPilot {
     }
 
     const pending = this.store.pendingDetailCount();
-    if (pending > 0 && Date.now() - this._lastDetailAt >= this.settings.detailIdleSeconds * 1000) {
+    const detailWaitUntil = this.nextRunAt || 0;
+    if (
+      pending > 0 &&
+      Date.now() >= detailWaitUntil &&
+      Date.now() - this._lastDetailAt >= this.settings.detailIdleSeconds * 1000
+    ) {
       await this._runDetailBatch(null);
       return;
     }
@@ -384,7 +418,7 @@ class AutoPilot {
 
   async _runQuery(query) {
     if (query.scope === 'province') return this._runProvince(query);
-    this._active = true;
+    this._beginTask();
     try {
       const stop = await this._runCityTask(query, query.city);
       if (!stop) {
@@ -395,7 +429,7 @@ class AutoPilot {
         });
       }
     } finally {
-      this._active = false;
+      this._endTask();
       this.current = null;
     }
   }
@@ -404,7 +438,12 @@ class AutoPilot {
     const provinceName = query.province || query.city;
     const cities = citiesOfProvince(provinceName);
     if (cities.length === 0) {
-      this._setAttention('error', `省份无法解析：${provinceName}`);
+      // 配置错误不应反复弹窗/探测：直接禁用该条件并提示。
+      this.store.touch(query.id, { state: 'invalid', message: `省份无法解析：${provinceName}` });
+      this.store.setEnabled(query.id, false);
+      this.state = 'idle';
+      this.message = `省份无法解析，已停用该条件：${provinceName}`;
+      this.logger.warn('自动采集条件无效，已停用', { province: provinceName, id: query.id });
       return;
     }
     let cursor = Math.min(Math.max(0, Number(query.cursor) || 0), cities.length);
@@ -413,7 +452,7 @@ class AutoPilot {
       cities: cities.length,
       cursor,
     });
-    this._active = true;
+    this._beginTask();
     try {
       while (cursor < cities.length) {
         const city = cities[cursor];
@@ -436,9 +475,21 @@ class AutoPilot {
       });
       this.lastCycleAt = new Date().toISOString();
     } finally {
-      this._active = false;
+      this._endTask();
       this.current = null;
     }
+  }
+
+  _syncLogin(result) {
+    if (!result || !result.state) return;
+    if (!['completed', 'login_required', 'risk_control', 'challenge'].includes(result.state)) return;
+    this.app.session.lastCheck = {
+      state: result.state === 'completed' ? 'logged_in' : result.state,
+      code: result.code ?? null,
+      message: result.message || '',
+      checkedAt: new Date().toISOString(),
+      total: result.seen ?? null,
+    };
   }
 
   async _runCityTask(query, city) {
@@ -467,6 +518,7 @@ class AutoPilot {
       return true;
     }
 
+    this._syncLogin(result);
     this.lastCycleAt = new Date().toISOString();
     this.lastResult = {
       kind: 'list',
@@ -504,7 +556,7 @@ class AutoPilot {
       this.message = city ? `${city} 暂无待补全详情` : '暂无待补全详情';
       return false;
     }
-    this._active = true;
+    this._beginTask();
     this.current = { kind: 'detail', city, count: ids.length };
     this.state = 'detail';
     this.message = `补全详情：${ids.length} 条${city ? `（${city}）` : ''}`;
@@ -525,10 +577,23 @@ class AutoPilot {
       this._setAttention('error', `详情补全异常：${error.message}`);
       return true;
     } finally {
-      this._active = false;
+      this._endTask();
     }
 
     this._lastDetailAt = Date.now();
+    if (result.state === 'failed') {
+      this._detailFailCount += 1;
+      if (this._detailFailCount >= 3) {
+        this._detailFailCount = 0;
+        this.state = 'waiting';
+        this.message = '详情连续失败 3 批，暂停 30 分钟再试';
+        this.nextRunAt = Date.now() + 30 * 60 * 1000;
+        this.logger.warn('详情连续失败，暂停 30 分钟');
+      }
+    } else {
+      this._detailFailCount = 0;
+      this.nextRunAt = null;
+    }
     this.lastCycleAt = new Date().toISOString();
     this.lastResult = {
       kind: 'detail',
@@ -549,6 +614,14 @@ class AutoPilot {
     if (ATTENTION_STATES.has(result.state)) {
       this._setAttention(result.state, result.message || '需要处理登录/验证');
       return true;
+    }
+
+    if (result.state === 'failed') {
+      if (this.state !== 'waiting') {
+        this.state = 'idle';
+        this.message = `详情批次失败：${result.failed} 条`;
+      }
+      return false;
     }
 
     this.state = 'idle';
