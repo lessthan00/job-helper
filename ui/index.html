@@ -20,7 +20,7 @@
         </div>
         <div class="topbar-right">
           <span class="pill pill-local"><span class="dot"></span> 本地 WebView2</span>
-          <span class="pill pill-version" id="app-version">v0.6.0</span>
+          <span class="pill pill-version" id="app-version">v0.6.3</span>
         </div>
       </header>
 
@@ -103,12 +103,6 @@
                 </div>
               </div>
 
-              <div class="maintenance-row">
-                <button type="button" class="btn btn-ghost btn-sm" id="basic-only-btn">只采基础信息</button>
-                <button type="button" class="btn btn-ghost btn-sm" id="optimize-db-btn">优化数据库</button>
-                <span class="maintenance-msg" id="maintenance-msg"></span>
-              </div>
-
               <div class="autopilot-queries" id="autopilot-queries"></div>
 
               <form id="autopilot-add-form" class="query-form" autocomplete="off">
@@ -181,13 +175,20 @@
             </section>
 
             <section class="card jobs-card">
-              <div class="card-head">
+              <div class="card-head jobs-head">
                 <div>
                   <h2>本地职位</h2>
                   <p class="card-sub" id="jobs-sub">采集完成后在这里筛选</p>
                 </div>
-                <button type="button" class="text-btn" id="reload-jobs">刷新列表</button>
+                <div class="jobs-tools">
+                  <span class="jobs-tools-label">数据工具</span>
+                  <button type="button" class="tool-btn tool-btn-primary" id="basic-only-btn" title="只拉列表基础信息，不补详情">只采基础信息</button>
+                  <button type="button" class="tool-btn tool-btn-ghost" id="optimize-db-btn" title="一致性修补 + 清理 + 压缩数据库">优化数据库</button>
+                  <span class="jobs-tools-sep" aria-hidden="true"></span>
+                  <button type="button" class="text-btn" id="reload-jobs">刷新列表</button>
+                </div>
               </div>
+              <p class="jobs-tools-note" id="maintenance-msg"></p>
 
               <form id="filter-form" class="filter-form" autocomplete="off">
                 <input id="filter-city" type="text" maxlength="30" placeholder="城市（可空）" />

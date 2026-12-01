@@ -2,7 +2,7 @@
 
 > Windows 11 本机运行的 BOSS 直聘职位信息辅助整理工具。独立 WebView2 窗口复用真实登录态，Node.js 负责业务逻辑，SQLite 去重，按城市导出 JSON。
 
-**当前状态：v0.6.0 / Round 21 可运行。** 控制台只剩一页：持续采集 + 本地职位 + 导出/导入。手动采集、采集进度、接口体检已移除；首次运行默认开启自动采集，安装版默认写入开机自启；导出的 JSON 可在另一台机器/另一个人导入并按 `job_id` 去重合并。
+**当前状态：v0.6.3 / Round 22 可运行。** 控制台只剩一页：持续采集 + 本地职位 + 导出/导入。手动采集、采集进度、接口体检已移除；首次运行默认开启自动采集，安装版默认写入开机自启；导出的 JSON 可在另一台机器/另一个人导入并按 `job_id` 去重合并。
 
 ![控制台](docs/assets/round2-ui.png)
 
@@ -366,7 +366,7 @@ npm run build -- --out-dir=dist-next   # exe 正在运行时输出到新目录�
 ```text
 dist\ 或 dist-next\
 ├── BossJobHelper.exe
-├── BossJobHelper-Setup-0.6.0.exe   # NSIS 安装包（双击即装）
+├── BossJobHelper-Setup-0.6.3.exe   # NSIS 安装包（双击即装）
 ├── native\webview2-host.exe
 ├── native\WebView2Loader.dll
 ├── run-debug.cmd              # 双击排错：显示退出码和日志路径
@@ -383,18 +383,18 @@ dist\ 或 dist-next\
 
 | 文件 | 体积 |
 |---|---|
-| `BossJobHelper.exe` | 57.1 MiB（59,938,036 bytes） |
+| `BossJobHelper.exe` | 57.1 MiB（59,938,318 bytes） |
 | `native/webview2-host.exe` | 3.1 MiB（3,251,915 bytes） |
 | `native/WebView2Loader.dll` | 161 KiB（164,704 bytes） |
-| 安装后合计 | 60.4 MiB（63,354,655 bytes） |
-| portable zip | 23.4 MiB（24,639,853 bytes） |
-| **NSIS 安装包** | **16.2 MiB（16,999,801 bytes）** |
+| 安装后合计 | 60.4 MiB（63,354,937 bytes） |
+| portable zip | 23.4 MiB（24,640,102 bytes） |
+| **NSIS 安装包** | **16.2 MiB（16,996,990 bytes）** |
 
 安装（无需管理员）：
 
 ```powershell
 # 方式一：NSIS 安装包（推荐）
-.\BossJobHelper-Setup-0.6.0.exe
+.\BossJobHelper-Setup-0.6.3.exe
 
 # 方式二：PowerShell 便携安装
 powershell -ExecutionPolicy Bypass -File .\install.ps1 -Desktop
@@ -544,7 +544,7 @@ WebView2 无法在指定的 `userDataFolder` 创建控制器。常见原因：
 1. 安装 Node.js ≥ 22.13（源码运行）或直接用安装包/打包产物；
 2. 确认 WebView2 Runtime 存在（Win11 通常自带）；
 3. 源码：复制仓库 → `npm install` → `npm start`；
-4. 安装包：复制 `BossJobHelper-Setup-0.6.0.exe` 到目标机 → 双击安装；
+4. 安装包：复制 `BossJobHelper-Setup-0.6.3.exe` 到目标机 → 双击安装；
 5. 便携版：复制整个 `dist`（含 `native/`）→ 双击 `BossJobHelper.exe`；
 6. 登录态不随仓库迁移；首次在新机器上重新扫码；
 7. 如需带走数据，复制 `%LOCALAPPDATA%\BossJobHelper\data\`（不要把 `WebView2\` 目录跨机器复制）。
@@ -576,6 +576,7 @@ WebView2 无法在指定的 `userDataFolder` 创建控制器。常见原因：
 | Round 19 | 采集节奏工具条紧凑化 | ✅ |
 | Round 20 | 持续采集控制条紧凑化（单行 42px） | ✅ |
 | Round 21 | 只采基础信息 + 优化数据库按钮 | ✅ |
+| Round 22 | 数据工具按钮移至职位区并美化 | ✅ |
 
 每轮结束更新本 README 与 `docs/DEVELOPMENT.md`，一轮一个 commit。
 

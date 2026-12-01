@@ -1775,3 +1775,102 @@ input[type="text"]:focus {
   font-size: 12px;
   color: #5b6b70;
 }
+
+.jobs-head {
+  align-items: flex-start;
+}
+
+.jobs-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.jobs-tools-label {
+  font-size: 11px;
+  color: #8a979b;
+  letter-spacing: 0.04em;
+  margin-right: 2px;
+}
+
+.jobs-tools-sep {
+  width: 1px;
+  height: 16px;
+  background: rgba(38, 70, 83, 0.18);
+  margin: 0 3px;
+}
+
+.jobs-tools .text-btn {
+  font-size: 12px;
+}
+
+.jobs-tools-note {
+  margin: 0 0 6px;
+  min-height: 0;
+  font-size: 12px;
+  color: #5b6b70;
+}
+
+.jobs-tools-note:empty {
+  display: none;
+}
+
+.jobs-tools .btn {
+  width: auto;
+  flex: 0 0 auto;
+  height: 26px;
+  min-height: 26px;
+  padding: 0 10px;
+  line-height: 1;
+}
+
+.jobs-tools {
+  flex-wrap: nowrap;
+}
+
+.jobs-tools .text-btn {
+  white-space: nowrap;
+}
+
+.jobs-tools .tool-btn {
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.jobs-tools .tool-btn-primary {
+  background: #2f6f62;
+  border-color: #2f6f62;
+  color: #fff;
+}
+
+.jobs-tools .tool-btn-primary:hover {
+  background: #275c51;
+  border-color: #275c51;
+}
+
+.jobs-tools .tool-btn-ghost {
+  background: #fff;
+  border-color: rgba(38, 70, 83, 0.22);
+  color: #2c3f47;
+}
+
+.jobs-tools .tool-btn-ghost:hover {
+  background: #f3f7f5;
+  border-color: rgba(38, 70, 83, 0.36);
+}
+
+.jobs-tools .tool-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
