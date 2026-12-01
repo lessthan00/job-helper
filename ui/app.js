@@ -359,8 +359,8 @@
       badge.textContent = meta.label;
       badge.className = `state-badge ${meta.badge}`;
       $('detail-sub').textContent = d.total
-        ? `本次 ${d.total} 条 · 请求 ${d.requests || 0} 次`
-        : '勾选职位后开始补全';
+        ? `本次 ${d.total} 条${d.skipped ? ` · 跳过 ${d.skipped} 条已补全` : ''} · 请求 ${d.requests || 0} 次`
+        : `勾选职位后开始补全${d.skipped ? `（已跳过 ${d.skipped} 条）` : ''}`;
       $('detail-total').textContent = String(d.total || 0);
       $('detail-processed').textContent = String(d.processed || 0);
       $('detail-succeeded').textContent = String(d.succeeded || 0);
@@ -774,7 +774,7 @@
     $('selected-count').textContent = String(state.selected.size);
     const detailActive = Boolean(state.detail && ACTIVE_DETAIL_STATES.has(state.detail.state));
     $('detail-next').disabled = state.selected.size === 0 || detailActive;
-    $('detail-next').textContent = detailActive ? '详情补全中…' : '补全选中详情';
+    $('detail-next').textContent = detailActive ? '详情补全中…' : '补全未完成详情';
 
     const visible = state.jobs.map((job) => job.job_id);
     const selectedVisible = visible.filter((id) => state.selected.has(id));

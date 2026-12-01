@@ -102,6 +102,46 @@ test('DetailCollector.run：code=0 保存 JD、更新 detail_fetched', async () 
   }
 });
 
+test('DetailCollector.run：默认跳过已补全，force=true 才重抓', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'boss-helper-detail-'));
+  const db = openDatabase({
+    dbPath: path.join(tmp, 'jobs.db'),
+    schemaPath: path.join(__dirname, '..', 'schema', 'init.sql'),
+  });
+  try {
+    seedJob(db);
+    db.db.prepare('UPDATE jobs_basic SET detail_fetched = 1 WHERE job_id = ?').run('job-1');
+    let calls = 0;
+    const cdp = {
+      findBossTarget: async () => ({ id: 't1', url: 'https://www.zhipin.com/' }),
+      ensureConnection: async () => {},
+      waitForOrigin: async () => 'https://www.zhipin.com',
+      fetchWapi: async () => {
+        calls += 1;
+        return { httpStatus: 200, text: detailPayload() };
+      },
+    };
+    const collector = new DetailCollector({
+      cdp,
+      config: config(),
+      db,
+      logger: { info: () => {}, warn: () => {} },
+    });
+    const skipped = await collector.run({ jobIds: ['job-1'], onProgress: () => {} });
+    assert.equal(skipped.state, 'completed');
+    assert.equal(skipped.total, 0);
+    assert.equal(skipped.skipped, 1);
+    assert.equal(calls, 0);
+
+    const forced = await collector.run({ jobIds: ['job-1'], force: true, onProgress: () => {} });
+    assert.equal(forced.succeeded, 1);
+    assert.equal(calls, 1);
+  } finally {
+    db.close();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test('DetailCollector.run：code=37 立即停止且不写详情', async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'boss-helper-detail-'));
   const db = openDatabase({

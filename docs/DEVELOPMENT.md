@@ -363,3 +363,30 @@ tests 30 / pass 29 / fail 0 / skipped 1（真实 CDP 默认跳过，测试数含
 - README/开发文档/验收文档同步；构建体积回填；
 - 未做 NSIS，使用 portable zip + PowerShell 安装脚本；
 - 真实登录阶段一已验证，详情首条成功、第二条 37 停止；继续详情需重新登录/处理校验。
+
+---
+
+## Round 6 · 详情续跑（2026-12-01）
+
+### 背景
+
+详情第 2 条触发 `code=37` 停止后，用户重新登录再次点补全，原逻辑会重抓已成功的职位，浪费额度并增加风控概率。
+
+### 实现
+
+- `DetailCollector.run({ jobIds, force })`：默认只处理 `detail_fetched=0 AND unavailable=0`；
+- `run.skipped` 记录跳过数，进度文案区分“跳过 N 条”；
+- `/api/detail/start` 透传 `force`（需要刷新 JD 时用）；
+- UI 按钮改为“补全未完成详情”，副标题显示跳过数量；
+- 新增测试：默认跳过 0 次请求、`force=true` 重抓 1 次。
+
+### 验证
+
+`npm test`：31 tests / 30 pass / 0 fail / 1 skipped（真实 CDP）。
+
+### 已知
+
+- UI 暂无“强制重抓”按钮，只能走 API；
+- 真实登录下“37 → 重登 → 续跑”完整链路待用户复验。
+
+---

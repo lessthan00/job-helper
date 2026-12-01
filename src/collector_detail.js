@@ -83,7 +83,7 @@ class DetailCollector {
     return run;
   }
 
-  async run({ jobIds, onProgress } = {}) {
+  async run({ jobIds, onProgress, force = false } = {}) {
     this.reset();
     const ids = [...new Set((Array.isArray(jobIds) ? jobIds : []).map(String).filter(Boolean))];
     if (ids.length === 0) {
@@ -108,6 +108,7 @@ class DetailCollector {
       currentJobName: '',
       requests: 0,
       consecutiveFailures: 0,
+      skipped: 0,
       code: null,
       message: '准备补全详情…',
       startedAt: nowIso(),
@@ -123,15 +124,41 @@ class DetailCollector {
       await this.cdp.waitForOrigin({ timeoutMs: 12000 });
 
       const getJob = this.db.db.prepare(
-        'SELECT job_id, security_id, job_name, brand_name FROM jobs_basic WHERE job_id = ?',
+        'SELECT job_id, security_id, job_name, brand_name, detail_fetched, unavailable FROM jobs_basic WHERE job_id = ?',
       );
-      const jobs = ids.map((id) => getJob.get(id)).filter(Boolean);
-      if (jobs.length === 0) {
+      const found = ids.map((id) => getJob.get(id)).filter(Boolean);
+      if (found.length === 0) {
         throw new AppError('DETAIL_EMPTY', '选中的职位在本地库中不存在');
       }
+      // 默认跳过已补全记录，方便 code=37 停止后重新登录再继续剩余项。
+      const jobs = force
+        ? found
+        : found.filter((job) => !job.detail_fetched && !job.unavailable);
+      run.skipped = found.length - jobs.length;
+      if (jobs.length === 0) {
+        return this._finish(
+          run,
+          'completed',
+          `选中的 ${found.length} 条都已有详情，已跳过`,
+          onProgress,
+          { total: 0 },
+        );
+      }
       run.total = jobs.length;
-      this.logger.info('阶段二详情开始', { total: jobs.length });
-      this._emit(run, { message: `准备补全 ${jobs.length} 条详情…` }, onProgress);
+      this.logger.info('阶段二详情开始', {
+        total: jobs.length,
+        skipped: run.skipped,
+        force,
+      });
+      this._emit(
+        run,
+        {
+          message: run.skipped
+            ? `已跳过 ${run.skipped} 条已有详情，准备补全 ${jobs.length} 条…`
+            : `准备补全 ${jobs.length} 条详情…`,
+        },
+        onProgress,
+      );
 
       for (let index = 0; index < jobs.length; index += 1) {
         if (this.cancelled) {

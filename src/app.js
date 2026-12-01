@@ -516,6 +516,7 @@ class Application {
     this.detailCollector
       .run({
         jobIds,
+        force: body.force === true,
         onProgress: (snapshot) => {
           if (!this.detail || this.detail.id === placeholderId || this.detail.id === snapshot.id) {
             this.detail = snapshot;
