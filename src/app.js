@@ -305,11 +305,15 @@ class Application {
 
   _defaultPace() {
     const gap = this.config.rateLimit.gateDetailGapMs || [5000, 9000];
+    const listGap = this.config.rateLimit.gateListGapMs || [3000, 6000];
     return {
       detailBatch: this.config.autopilot.detailBatch || 5,
       gapMinMs: gap[0],
       gapMaxMs: gap[1],
       pauseSec: this.config.autopilot.detailIdleSeconds || 300,
+      listGapMinMs: listGap[0],
+      listGapMaxMs: listGap[1],
+      cityPauseSec: this.config.autopilot.cityPauseSec ?? 20,
     };
   }
 
@@ -337,10 +341,16 @@ class Application {
     const gapMin = this._readMetaNumber('pace_gap_min_ms');
     const gapMax = this._readMetaNumber('pace_gap_max_ms');
     const pause = this._readMetaNumber('pace_pause_sec');
+    const listGapMin = this._readMetaNumber('pace_list_gap_min_ms');
+    const listGapMax = this._readMetaNumber('pace_list_gap_max_ms');
+    const cityPause = this._readMetaNumber('pace_city_pause_sec');
     if (batch) pace.detailBatch = batch;
     if (gapMin) pace.gapMinMs = gapMin;
     if (gapMax) pace.gapMaxMs = gapMax;
     if (pause) pace.pauseSec = pause;
+    if (listGapMin) pace.listGapMinMs = listGapMin;
+    if (listGapMax) pace.listGapMaxMs = listGapMax;
+    if (cityPause !== null) pace.cityPauseSec = cityPause;
     try {
       this._applyPace(pace, { persist: false });
       this.logger.info('采集节奏已加载', this.getPace());
@@ -355,6 +365,9 @@ class Application {
     const gapMinMs = Math.round(Number(pace.gapMinMs));
     const gapMaxMs = Math.round(Number(pace.gapMaxMs));
     const pauseSec = Math.round(Number(pace.pauseSec));
+    const listGapMinMs = Math.round(Number(pace.listGapMinMs));
+    const listGapMaxMs = Math.round(Number(pace.listGapMaxMs));
+    const cityPauseSec = Math.round(Number(pace.cityPauseSec));
     if (!Number.isFinite(detailBatch) || detailBatch < 1 || detailBatch > 50) {
       throw new AppError('PACE_INVALID', '每批详情必须在 1–50 条之间');
     }
@@ -367,19 +380,42 @@ class Application {
     if (!Number.isFinite(pauseSec) || pauseSec < 60 || pauseSec > 7200) {
       throw new AppError('PACE_INVALID', '批次间隔必须在 1–120 分钟之间');
     }
-    this.pace = { detailBatch, gapMinMs, gapMaxMs, pauseSec };
+    if (!Number.isFinite(listGapMinMs) || !Number.isFinite(listGapMaxMs)) {
+      throw new AppError('PACE_INVALID', '列表间隔必须是数字');
+    }
+    if (listGapMinMs < 1000 || listGapMaxMs > 60000 || listGapMinMs > listGapMaxMs) {
+      throw new AppError('PACE_INVALID', '列表间隔需在 1–60 秒且最小值不大于最大值');
+    }
+    if (!Number.isFinite(cityPauseSec) || cityPauseSec < 0 || cityPauseSec > 600) {
+      throw new AppError('PACE_INVALID', '城市间暂停必须在 0–600 秒之间');
+    }
+    this.pace = {
+      detailBatch,
+      gapMinMs,
+      gapMaxMs,
+      pauseSec,
+      listGapMinMs,
+      listGapMaxMs,
+      cityPauseSec,
+    };
     this.gate.gaps.detail = [gapMinMs, gapMaxMs];
+    this.gate.gaps.list = [listGapMinMs, listGapMaxMs];
     this.config.rateLimit.detailMinDelayMs = gapMinMs;
     this.config.rateLimit.detailMaxDelayMs = gapMaxMs;
+    this.config.rateLimit.listMinDelayMs = listGapMinMs;
     if (this.autopilot) {
       this.autopilot.settings.detailBatch = detailBatch;
       this.autopilot.settings.detailIdleSeconds = pauseSec;
+      this.autopilot.settings.cityPauseSec = cityPauseSec;
     }
     if (persist) {
       this._writeMeta('pace_detail_batch', detailBatch);
       this._writeMeta('pace_gap_min_ms', gapMinMs);
       this._writeMeta('pace_gap_max_ms', gapMaxMs);
       this._writeMeta('pace_pause_sec', pauseSec);
+      this._writeMeta('pace_list_gap_min_ms', listGapMinMs);
+      this._writeMeta('pace_list_gap_max_ms', listGapMaxMs);
+      this._writeMeta('pace_city_pause_sec', cityPauseSec);
     }
     return this.pace;
   }
@@ -391,6 +427,9 @@ class Application {
       gapMinSec: pace.gapMinMs / 1000,
       gapMaxSec: pace.gapMaxMs / 1000,
       pauseMinutes: Math.round(pace.pauseSec / 60),
+      listGapMinSec: pace.listGapMinMs / 1000,
+      listGapMaxSec: pace.listGapMaxMs / 1000,
+      cityPauseSec: pace.cityPauseSec,
     };
   }
 
@@ -401,6 +440,12 @@ class Application {
       gapMinMs: body.gapMinSec !== undefined ? Number(body.gapMinSec) * 1000 : current.gapMinMs,
       gapMaxMs: body.gapMaxSec !== undefined ? Number(body.gapMaxSec) * 1000 : current.gapMaxMs,
       pauseSec: body.pauseMinutes !== undefined ? Number(body.pauseMinutes) * 60 : current.pauseSec,
+      listGapMinMs:
+        body.listGapMinSec !== undefined ? Number(body.listGapMinSec) * 1000 : current.listGapMinMs,
+      listGapMaxMs:
+        body.listGapMaxSec !== undefined ? Number(body.listGapMaxSec) * 1000 : current.listGapMaxMs,
+      cityPauseSec:
+        body.cityPauseSec !== undefined ? Number(body.cityPauseSec) : current.cityPauseSec,
     };
     this._applyPace(next);
     this.logger.info('采集节奏已更新', this.getPace());

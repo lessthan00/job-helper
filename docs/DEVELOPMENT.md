@@ -621,3 +621,12 @@ tests 30 / pass 29 / fail 0 / skipped 1（真实 CDP 默认跳过，测试数含
 - window.confirm 在 webview-node 宿主中不弹窗；改为页面内 confirmDialog；
 - 清理设备指纹、退出工具均使用；支持 Esc/遮罩取消；
 - CDP 实测弹窗可见、取消后不清理；版本 0.6.5，安装包 17,005,624 bytes。
+
+---
+
+## Round 25 · 列表采集节奏（2026-12-01）
+
+- pace 增加 listGapMin/Max、cityPauseSec，持久化并即时应用；
+- 省份/基础模式城市间暂停（可中断）；
+- 默认列表 3–6s、城市间 20s；
+- 版本 0.6.6，安装包 17,007,948 bytes。

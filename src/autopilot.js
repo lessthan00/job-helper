@@ -467,6 +467,14 @@ class AutoPilot {
     this.app.focusBossWindow();
   }
 
+  async _pause(ms) {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      if (this._stopped) return;
+      await new Promise((resolve) => setTimeout(resolve, Math.min(1000, end - Date.now())));
+    }
+  }
+
   _pagesOf(query) {
     const p = Number(query.pages) || 0;
     if (p <= 0) return 0;
@@ -532,6 +540,12 @@ class AutoPilot {
         cursor += 1;
         this.store.setCursor(query.id, cursor);
         if (stop) return;
+        const pauseSec = Math.max(0, Number(this.settings.cityPauseSec) || 0);
+        if (pauseSec > 0 && cursor < cities.length) {
+          this.state = 'waiting';
+          this.message = `城市间暂停 ${pauseSec} 秒…`;
+          await this._pause(pauseSec * 1000);
+        }
       }
       this.store.touch(query.id, {
         state: 'completed',

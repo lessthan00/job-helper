@@ -20,7 +20,7 @@
         </div>
         <div class="topbar-right">
           <span class="pill pill-local"><span class="dot"></span> 本地 WebView2</span>
-          <span class="pill pill-version" id="app-version">v0.6.5</span>
+          <span class="pill pill-version" id="app-version">v0.6.6</span>
         </div>
       </header>
 
@@ -77,25 +77,42 @@
               <div class="progress-bar autopilot-bar" id="autopilot-bar"><span style="width:0%"></span></div>
 
               <div class="pace-bar" id="pace-grid">
-                <span class="pace-title">采集节奏</span>
-                <div class="pace-fields">
-                  <label class="pace-field">
-                    <span>每批</span>
-                    <input id="pace-batch" type="number" min="1" max="50" step="1" />
-                    <em>条</em>
-                  </label>
-                  <label class="pace-field">
-                    <span>间隔</span>
-                    <input id="pace-gap-min" type="number" min="1" max="60" step="0.5" />
-                    <em>–</em>
-                    <input id="pace-gap-max" type="number" min="1" max="60" step="0.5" />
-                    <em>秒</em>
-                  </label>
-                  <label class="pace-field">
-                    <span>批间</span>
-                    <input id="pace-pause" type="number" min="1" max="120" step="1" />
-                    <em>分</em>
-                  </label>
+                <div class="pace-stack">
+                  <div class="pace-line">
+                    <span class="pace-title">列表节奏</span>
+                    <label class="pace-field">
+                      <span>间隔</span>
+                      <input id="pace-list-gap-min" type="number" min="1" max="60" step="0.5" />
+                      <em>–</em>
+                      <input id="pace-list-gap-max" type="number" min="1" max="60" step="0.5" />
+                      <em>秒</em>
+                    </label>
+                    <label class="pace-field">
+                      <span>城市间</span>
+                      <input id="pace-city-pause" type="number" min="0" max="600" step="1" />
+                      <em>秒</em>
+                    </label>
+                  </div>
+                  <div class="pace-line">
+                    <span class="pace-title">详情节奏</span>
+                    <label class="pace-field">
+                      <span>每批</span>
+                      <input id="pace-batch" type="number" min="1" max="50" step="1" />
+                      <em>条</em>
+                    </label>
+                    <label class="pace-field">
+                      <span>间隔</span>
+                      <input id="pace-gap-min" type="number" min="1" max="60" step="0.5" />
+                      <em>–</em>
+                      <input id="pace-gap-max" type="number" min="1" max="60" step="0.5" />
+                      <em>秒</em>
+                    </label>
+                    <label class="pace-field">
+                      <span>批间</span>
+                      <input id="pace-pause" type="number" min="1" max="120" step="1" />
+                      <em>分</em>
+                    </label>
+                  </div>
                 </div>
                 <div class="pace-actions">
                   <button type="button" class="btn btn-ghost" id="pace-save">保存</button>

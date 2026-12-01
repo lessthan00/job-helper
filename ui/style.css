@@ -1892,3 +1892,18 @@ input[type="text"]:focus {
   justify-content: flex-end;
   gap: 8px;
 }
+
+.pace-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+
+.pace-line {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}

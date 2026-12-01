@@ -8,7 +8,7 @@ const { paths, expandEnvironment } = require('./paths');
 const DEFAULTS = {
   app: {
     name: 'BOSS 职位整理助手',
-    version: '0.6.5',
+    version: '0.6.6',
     autoOpenBossWindow: true,
     openBossOnStart: true,
   },
@@ -42,12 +42,12 @@ const DEFAULTS = {
     maxResponseBytes: 8 * 1024 * 1024,
   },
   rateLimit: {
-    listMinDelayMs: 2000,
+    listMinDelayMs: 3000,
     detailMinDelayMs: 3000,
     detailMaxDelayMs: 6000,
     maxDetailRequestsPerRun: 500,
     maxConsecutiveDetailFailures: 3,
-    gateListGapMs: [2800, 4800],
+    gateListGapMs: [3000, 6000],
     gateDetailGapMs: [5000, 9000],
     gateCheckGapMs: [8000, 14000],
     gateOtherGapMs: [3000, 6000],
@@ -68,6 +68,7 @@ const DEFAULTS = {
     probeBaseMs: 120000,
     probeMaxMs: 900000,
     warmupMs: 45000,
+    cityPauseSec: 20,
   },
   risk: {
     stopOnCode37: true,

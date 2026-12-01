@@ -468,6 +468,9 @@
     set('pace-gap-min', pace.gapMinSec);
     set('pace-gap-max', pace.gapMaxSec);
     set('pace-pause', pace.pauseMinutes);
+    set('pace-list-gap-min', pace.listGapMinSec);
+    set('pace-list-gap-max', pace.listGapMaxSec);
+    set('pace-city-pause', pace.cityPauseSec);
   }
 
   function renderStatus(data) {
@@ -1064,6 +1067,9 @@
             gapMinSec: Number($('pace-gap-min').value),
             gapMaxSec: Number($('pace-gap-max').value),
             pauseMinutes: Number($('pace-pause').value),
+            listGapMinSec: Number($('pace-list-gap-min').value),
+            listGapMaxSec: Number($('pace-list-gap-max').value),
+            cityPauseSec: Number($('pace-city-pause').value),
           },
         });
         showToast('采集节奏已保存并生效');
@@ -1076,7 +1082,15 @@
       try {
         await api('/api/pace', {
           method: 'POST',
-          body: { detailBatch: 5, gapMinSec: 5, gapMaxSec: 9, pauseMinutes: 5 },
+          body: {
+            detailBatch: 5,
+            gapMinSec: 5,
+            gapMaxSec: 9,
+            pauseMinutes: 5,
+            listGapMinSec: 3,
+            listGapMaxSec: 6,
+            cityPauseSec: 20,
+          },
         });
         showToast('已恢复默认节奏');
         await refreshStatus({ quiet: true });
