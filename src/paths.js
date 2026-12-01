@@ -38,9 +38,15 @@ function candidateHomes() {
       source: 'env',
     });
   }
+  const portableData = path.join(portableRoot, `${APP_DIR_NAME}-data`);
+  // 如果程序旁边已有便携数据（旧版首次启动时因 AppData 不可写而建立），优先复用，
+  // 避免升级 exe 后登录态/数据库“消失”。
+  if (fs.existsSync(portableData)) {
+    list.push({ path: portableData, source: 'portable-existing' });
+  }
   list.push({ path: path.join(localAppData, APP_DIR_NAME), source: 'localappdata' });
   // 受限环境/便携运行：允许数据落到程序旁边，避免双击时因 AppData 不可写而直接失败。
-  list.push({ path: path.join(portableRoot, `${APP_DIR_NAME}-data`), source: 'portable' });
+  list.push({ path: portableData, source: 'portable' });
   list.push({ path: path.join(os.homedir(), APP_DIR_NAME), source: 'userprofile' });
   list.push({ path: path.join(os.tmpdir(), APP_DIR_NAME), source: 'temp' });
   return list;

@@ -4,7 +4,7 @@
 
 **当前状态：Round 4（详情补全 + 按城市导出）可运行。** 已完成独立 WebView2 窗口/私有 Profile/CDP、阶段一列表采集、SQLite 去重/增量、招聘者展示、阶段二详情补全、按城市 JSON 导出和 80MB 自动拆分。Round 5 只剩最终文档/打包打磨。
 
-> 你当前打开的旧版可能仍占用 `dist\BossJobHelper.exe`。最新 Round 3–4 构建在 **`dist-next\`**，避免覆盖正在运行的登录会话；关闭旧窗口后再把 `dist-next` 替换为 `dist`。新版包含详情补全、按城市导出、招聘者字段、schema v2 和可写目录回退。
+> 你当前打开的旧版可能仍占用 `dist\BossJobHelper.exe`。最新构建已放到 **`dist\BossJobHelper-next.exe`**（不覆盖旧文件），并会优先复用已有的 `dist\BossJobHelper-data`，登录态和数据库不丢。关闭旧窗口后运行 `dist\run-next.cmd` 或 `BossJobHelper-next.exe` 即可。新版包含详情补全、按城市导出、招聘者字段、schema v2 和可写目录回退。
 
 ![控制台](docs/assets/round2-ui.png)
 
@@ -322,11 +322,11 @@ dist\ 或 dist-next\
 
 | 文件 | 体积 |
 |---|---|
-| `BossJobHelper.exe`（dist-next） | 57 MB（59,874,454 bytes） |
+| `BossJobHelper-next.exe` | 57 MB（59,874,510 bytes） |
 | `native/webview2-host.exe` | 3.1 MB（3,251,915 bytes） |
 | `native/WebView2Loader.dll` | 161 KB（164,704 bytes） |
-| 解压后合计 | 60 MB（63,291,073 bytes） |
-| portable zip | 23 MB（24,576,453 bytes） |
+| 解压后合计 | 60 MB（63,291,129 bytes） |
+| portable zip（dist-next） | 23 MB（24,576,441 bytes） |
 
 安装（可选，无需管理员）：
 

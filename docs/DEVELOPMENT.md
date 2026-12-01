@@ -209,11 +209,11 @@ UI 归类为“触发风控”并停止。`code=35` 已加入 `classifyListPaylo
 
 | 文件 | 体积 |
 |---|---|
-| `BossJobHelper.exe`（dist-next） | 57 MB / 59,874,454 bytes |
+| `BossJobHelper-next.exe` | 57 MB / 59,874,510 bytes |
 | `native/webview2-host.exe` | 3.1 MB |
 | `native/WebView2Loader.dll` | 161 KB |
-| 解压后合计 | 60 MB / 63,291,073 bytes |
-| portable zip | 23 MB / 24,576,453 bytes |
+| 解压后合计 | 60 MB / 63,291,129 bytes |
+| portable zip（dist-next） | 23 MB / 24,576,441 bytes |
 
 打包后自动执行 `BossJobHelper.exe --self-test`，验证了快照内 UI/config/schema、`node:sqlite`、native host 和 WebView2 Runtime。实际启动打包版验证：`mode: packaged`，两个 target、CDP 可用、无令牌请求返回 403、退出后 host/CDP 清理。
 

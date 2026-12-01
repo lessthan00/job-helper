@@ -16,13 +16,13 @@
 
 ```text
 dist-next/
-├── BossJobHelper.exe            57 MB (59,874,454 bytes)
+├── BossJobHelper-next.exe       57 MB (59,874,510 bytes)
 ├── native/webview2-host.exe     3.1 MB
 ├── native/WebView2Loader.dll    161 KB
-├── run-debug.cmd
+├── run-next.cmd                  # 复用 dist\BossJobHelper-data
 ├── install.ps1
 ├── uninstall.ps1
-└── boss-job-helper-portable-win-x64.zip  23 MB (24,576,453 bytes)
+└── boss-job-helper-portable-win-x64.zip  23 MB (24,576,441 bytes)
 ```
 
 解压后合计 60 MB。Console 子系统；未做 NSIS 安装包，提供 portable zip + PowerShell 安装脚本。
