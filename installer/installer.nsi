@@ -96,6 +96,8 @@ Section "主程序（必需）" SecMain
 
   WriteRegStr HKCU "${APP_REGKEY}" "InstallDir" "$INSTDIR"
   WriteRegStr HKCU "${APP_REGKEY}" "Version" "${APP_VERSION}"
+  ; 安装即默认开机自启；用户可在软件里关闭（写 opt_out）。
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "BossJobHelper" '"$INSTDIR\${APP_EXE}" --autostart'
 
   WriteRegStr HKCU "${UNINST_REGKEY}" "DisplayName" "${APP_NAME}"
   WriteRegStr HKCU "${UNINST_REGKEY}" "DisplayVersion" "${APP_VERSION}"
@@ -136,6 +138,7 @@ Section "Uninstall"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
 
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "BossJobHelper"
   DeleteRegKey HKCU "${UNINST_REGKEY}"
   DeleteRegKey HKCU "${APP_REGKEY}"
 

@@ -1340,6 +1340,11 @@
           method: 'POST',
           body: { enabled: event.target.checked },
         });
+        if (data.error) {
+          showToast(`写入开机自启失败：${data.error}`, true);
+          event.target.checked = !event.target.checked;
+          return;
+        }
         showToast(data.enabled ? '已设置开机自动启动' : '已取消开机自动启动');
         await refreshStatus({ quiet: true });
       } catch (error) {

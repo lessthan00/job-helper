@@ -383,12 +383,12 @@ dist\ 或 dist-next\
 
 | 文件 | 体积 |
 |---|---|
-| `BossJobHelper.exe` | 57.1 MiB（59,934,328 bytes） |
+| `BossJobHelper.exe` | 57.1 MiB（59,934,830 bytes） |
 | `native/webview2-host.exe` | 3.1 MiB（3,251,915 bytes） |
 | `native/WebView2Loader.dll` | 161 KiB（164,704 bytes） |
-| 安装后合计 | 60.4 MiB（63,350,947 bytes） |
-| portable zip | 23.4 MiB（24,636,481 bytes） |
-| **NSIS 安装包** | **16.2 MiB（16,991,135 bytes）** |
+| 安装后合计 | 60.4 MiB（63,351,449 bytes） |
+| portable zip | 23.4 MiB（24,636,943 bytes） |
+| **NSIS 安装包** | **16.2 MiB（16,994,772 bytes）** |
 
 安装（无需管理员）：
 

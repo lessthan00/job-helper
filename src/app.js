@@ -383,18 +383,20 @@ class Application {
       const marker = this.db.db
         .prepare("SELECT value FROM app_meta WHERE key = 'defaults_v3'")
         .get();
-      if (marker) return;
-      this.autopilot.setEnabled(true);
-      if (process.pkg && !this.autostart.enabled) {
+      if (!marker) {
+        this.autopilot.setEnabled(true);
+        this.db.db
+          .prepare("INSERT INTO app_meta(key, value) VALUES ('defaults_v3', '1')")
+          .run();
+        this.logger.info('首次运行默认设置已应用', { autopilot: true });
+      }
+      // 安装版默认开机自启；用户手动关闭后写 opt_out，不再强行打开。
+      const optOut = this.db.db
+        .prepare("SELECT value FROM app_meta WHERE key = 'autostart_opt_out'")
+        .get();
+      if (process.pkg && !this.autostart.enabled && optOut?.value !== '1') {
         this.setAutostart(true);
       }
-      this.db.db
-        .prepare("INSERT INTO app_meta(key, value) VALUES ('defaults_v3', '1')")
-        .run();
-      this.logger.info('首次运行默认设置已应用', {
-        autopilot: true,
-        autostart: this.autostart.enabled,
-      });
     } catch (error) {
       this.logger.warn('应用默认设置失败', { error });
     }
@@ -449,6 +451,17 @@ class Application {
 
   setAutostart(enabled) {
     this.autostart = setAutostart(Boolean(enabled));
+    try {
+      if (enabled) {
+        this.db.db.prepare("DELETE FROM app_meta WHERE key = 'autostart_opt_out'").run();
+      } else {
+        this.db.db
+          .prepare(
+            "INSERT INTO app_meta(key, value) VALUES ('autostart_opt_out', '1') ON CONFLICT(key) DO UPDATE SET value = '1'",
+          )
+          .run();
+      }
+    } catch { /* ignore */ }
     this.logger.info('开机自启动设置', this.autostart);
     return this.autostart;
   }

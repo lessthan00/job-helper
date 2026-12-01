@@ -491,4 +491,4 @@ tests 30 / pass 29 / fail 0 / skipped 1（真实 CDP 默认跳过，测试数含
 - UI 导出卡新增“导入对方分享的 JSON”，多选后显示新增/更新/详情/跳过统计；
 - CLI `scripts/import-json.js` 支持文件或 `--dir`；
 - 测试 46 / 通过 45 / 跳过 1；新增导入去重用例；
-- 打包 exe 59,934,328 bytes，安装包 16,991,135 bytes。
+- 打包 exe 59,934,830 bytes，安装包 16,994,772 bytes。
