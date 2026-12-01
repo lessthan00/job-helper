@@ -172,6 +172,26 @@ function createUiServer({ uiDir, token, handlers, logger }) {
         return;
       }
 
+      if (req.method === 'POST' && pathname === '/api/detail/start') {
+        const body = await readJson(req);
+        const data = await handlers.startDetail(body);
+        sendJson(res, 202, { ok: true, data });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/detail/cancel') {
+        const data = await handlers.cancelDetail();
+        sendJson(res, 200, { ok: true, data });
+        return;
+      }
+
+      if (req.method === 'GET' && pathname.startsWith('/api/jobs/')) {
+        const jobId = decodeURIComponent(pathname.slice('/api/jobs/'.length));
+        const data = await handlers.getJobDetail(jobId);
+        sendJson(res, 200, { ok: true, data });
+        return;
+      }
+
       if (req.method === 'GET' && pathname === '/api/jobs') {
         const data = await handlers.getJobs({
           city: requestUrl.searchParams.get('city') || '',
@@ -183,6 +203,26 @@ function createUiServer({ uiDir, token, handlers, logger }) {
           page: requestUrl.searchParams.get('page') || 1,
           pageSize: requestUrl.searchParams.get('pageSize') || 50,
         });
+        sendJson(res, 200, { ok: true, data });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/export/choose-dir') {
+        const data = await handlers.chooseExportDir();
+        sendJson(res, 200, { ok: true, data });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/export') {
+        const body = await readJson(req);
+        const data = await handlers.exportJobs(body);
+        sendJson(res, 200, { ok: true, data });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/export/open') {
+        const body = await readJson(req);
+        const data = await handlers.openExportDir(body);
         sendJson(res, 200, { ok: true, data });
         return;
       }
@@ -207,8 +247,22 @@ function createUiServer({ uiDir, token, handlers, logger }) {
         'CITY_NOT_FOUND',
         'PAGE_INVALID',
         'PAGE_SIZE_INVALID',
+        'DETAIL_EMPTY',
+        'DETAIL_LIMIT',
+        'JOB_NOT_FOUND',
+        'EXPORT_DIR_REQUIRED',
+        'EXPORT_MODE_INVALID',
+        'EXPORT_LIMIT_INVALID',
+        'EXPORT_JOB_TOO_LARGE',
       ]);
-      const conflictErrors = new Set(['COLLECT_RUNNING', 'NO_ACTIVE_COLLECTION', 'BOSS_WINDOW_REQUIRED']);
+      const conflictErrors = new Set([
+        'COLLECT_RUNNING',
+        'NO_ACTIVE_COLLECTION',
+        'DETAIL_RUNNING',
+        'NO_ACTIVE_DETAIL',
+        'BOSS_WINDOW_REQUIRED',
+        'WINDOW_NOT_READY',
+      ]);
       const statusCode = error instanceof AppError
         ? clientErrors.has(error.code)
           ? 400

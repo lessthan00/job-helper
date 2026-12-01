@@ -2,9 +2,9 @@
 
 > Windows 11 本机运行的 BOSS 直聘职位信息辅助整理工具。独立 WebView2 窗口复用真实登录态，Node.js 负责业务逻辑，SQLite 去重，按城市导出 JSON。
 
-**当前状态：Round 2（阶段一列表采集）可运行。** 已完成独立 WebView2 窗口/私有 Profile/CDP、阶段一列表采集、SQLite `job_id` 去重与增量更新、本地筛选、勾选，以及招聘者昵称/头衔展示。尚未进入详情补全/导出（Round 3–4）。
+**当前状态：Round 4（详情补全 + 按城市导出）可运行。** 已完成独立 WebView2 窗口/私有 Profile/CDP、阶段一列表采集、SQLite 去重/增量、招聘者展示、阶段二详情补全、按城市 JSON 导出和 80MB 自动拆分。Round 5 只剩最终文档/打包打磨。
 
-> 已重新构建 Console 版 `dist/BossJobHelper.exe`，包含招聘者字段、schema v2 迁移和可写目录自动回退。双击没反应时，请先运行 `dist\run-debug.cmd` 查看退出码和 `logs\boot.log`。
+> 你当前打开的旧版可能仍占用 `dist\BossJobHelper.exe`。最新 Round 3–4 构建在 **`dist-next\`**，避免覆盖正在运行的登录会话；关闭旧窗口后再把 `dist-next` 替换为 `dist`。新版包含详情补全、按城市导出、招聘者字段、schema v2 和可写目录回退。
 
 ![控制台](docs/assets/round2-ui.png)
 
@@ -38,11 +38,14 @@ BOSS 直聘的职位信息适合按城市、关键词、薪资、经验、学历
 | SQLite 去重/增量 | ✅ | `job_id` 主键 upsert；保留 `first_seen_at`，更新 `last_checked_at` |
 | 招聘者展示信息 | ✅ | `boss_name` / `boss_title` / `boss_active` 独立表保存，用于识别与拉黑 |
 | 本地筛选 | ✅ | 关键词、公司、薪资区间、经验、学历；分页 |
-| 勾选/下一步 | ✅ | 勾选状态仅用于 Round 3，不自动补详情 |
+| 阶段二详情补全 | ✅ | 详情 API、2.5–4.5 秒间隔、500 条上限、连续 3 次失败停止 |
+| 详情查看 | ✅ | 表格“查看”弹窗显示 JD、福利、公司规模、招聘者 |
+| 按城市导出 | ✅ | JSON，80MB 拆分，100MB 硬上限，每文件独立 meta |
+| 增量导出 | ✅ | `last_export_at` + `first_seen_at` 只导出新职位 |
 | 本地控制台 | ✅ | 令牌校验、CSP、无 CORS、只绑定 `127.0.0.1` |
 | 环境体检 | ✅ | `npm run doctor`，`--cdp` 实测窗口 + CDP |
-| exe 打包 | ✅ | `@yao-pkg/pkg` + 外置 native host + GUI 子系统 |
-| 详情/导出 | ⏳ | Round 3–4 |
+| exe 打包 | ✅ | `@yao-pkg/pkg`，默认 Console 子系统，`--gui` 可选 |
+| 安装包 | ⏳ | Round 5 文档/打包打磨 |
 
 ### 已验证的环境
 
@@ -74,16 +77,35 @@ BOSS 直聘的职位信息适合按城市、关键词、薪资、经验、学历
 - 用 3 条演示数据验证 UI 筛选（薪资 10–20K 过滤后 1 条）、勾选 2 条、分页和“下一步”禁用/启用逻辑；
 - 采集页间延迟强制 `Math.max(2000, listMinDelayMs)`，页数强制 `min(用户输入, maxPages)`。
 
-### 阶段一 API
+### 阶段 API
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| POST | `/api/collect/start` | 启动采集，返回任务快照（202） |
+| POST | `/api/collect/start` | 启动阶段一，返回任务快照（202） |
 | POST | `/api/collect/cancel` | 停止当前采集 |
+| POST | `/api/detail/start` | 对 `jobIds` 补全详情（202） |
+| POST | `/api/detail/cancel` | 停止详情补全 |
 | GET | `/api/jobs` | 本地筛选：`city/keyword/company/salary/experience/degree/page/pageSize` |
-| GET | `/api/status` | 含 `collection` 任务状态与最近日志 |
+| GET | `/api/jobs/:id` | 单条职位 + JD/福利/招聘者 |
+| POST | `/api/export` | 按城市导出；`city/mode/outputDir/queryCondition` |
+| POST | `/api/export/choose-dir` | 打开系统目录选择框 |
+| POST | `/api/export/open` | 打开导出目录 |
+| GET | `/api/status` | 含 collection/detail/export 状态与最近日志 |
 
-详细验收记录见 [docs/ROUND-2.md](docs/ROUND-2.md)。
+### Round 3–4 实测结论
+
+- 详情 API 路径：`/wapi/zpgeek/job/detail.json?securityId=...`；解析 `zpData.jobInfo/jobDetail/brandComInfo/bossInfo`；
+- 未登录真实详情请求返回 `code=35/37`，任务立即停止；mock `code=0` 验证 JD/福利/公司规模/招聘者写入；
+- 详情间隔 `2.5–4.5s`、单次上限 500、连续 3 次失败停止；
+- 详情弹窗显示 JD、福利、公司规模、招聘者昵称/头衔；
+- 导出实测：上海 3 条 → `上海_001.json`，meta 合法，包含招聘者字段和 JD；
+- 拆分测试用 1200 字节阈值验证多文件；实际默认 80MB/100MB。
+
+![详情弹窗](docs/assets/round3-detail-modal.png)
+
+![按城市导出](docs/assets/round4-export.png)
+
+详细验收见 [docs/ROUND-2.md](docs/ROUND-2.md)、[docs/ROUND-3.md](docs/ROUND-3.md)、[docs/ROUND-4.md](docs/ROUND-4.md)、[docs/ROUND-5.md](docs/ROUND-5.md)。
 
 ---
 
@@ -200,7 +222,10 @@ boss-job-helper/
 │   ├── cdp_bridge.js        # CDP WebSocket + 页面上下文 fetch
 │   ├── boss_session.js      # 登录/列表接口体检
 │   ├── collector_basic.js   # 阶段一列表采集 + SQLite upsert
-│   ├── job_query.js         # 本地职位筛选/分页
+│   ├── collector_detail.js  # 阶段二详情补全 + 限速/停止
+│   ├── detail_parser.js     # 详情接口字段/HTML 清洗
+│   ├── export.js            # 按城市导出 + 80MB 拆分
+│   ├── job_query.js         # 本地职位筛选/分页/详情
 │   ├── boss_api.js          # 城市码、URL、响应分类、薪资解析
 │   ├── time.js              # 本地时区 ISO 时间
 │   ├── db.js                # node:sqlite
@@ -237,16 +262,16 @@ boss-job-helper/
 
 **不会读写** 日常 Edge/Chrome 的 profile、Cookie、密码库。
 
-SQLite 中的招聘者展示信息单独放在 `job_recruiter` 表：
+SQLite 中：
 
 ```sql
-job_recruiter(
-  job_id, boss_name, boss_title, boss_active,
-  first_seen_at, last_seen_at
-)
+jobs_basic(...)          -- 列表基本信息
+jobs_detail(...)         -- JD / 福利 / 公司规模 / 招聘者活跃
+job_recruiter(...)       -- boss_name / boss_title / boss_active
+app_meta(...)            -- schema_version / last_export_at
 ```
 
-它不写入 `jobs_basic.raw_json`，删除职位时随外键级联删除；导出时是否带出由导出流程控制。
+招聘者信息独立放在 `job_recruiter`，不写入 `jobs_basic.raw_json`，删除职位时随外键级联删除；导出时按需带出。
 
 ---
 
@@ -273,16 +298,19 @@ job_recruiter(
 ```powershell
 npm run build       # 默认 Console 子系统：双击失败时能看到错误
 npm run build:gui   # 可选：Windows GUI 子系统，不弹控制台
+npm run build -- --out-dir=dist-next   # exe 正在运行时输出到新目录，避免 EPERM
 ```
 
 产物：
 
 ```text
-dist\
+dist\ 或 dist-next\
 ├── BossJobHelper.exe
 ├── native\webview2-host.exe
 ├── native\WebView2Loader.dll
 ├── run-debug.cmd              # 双击排错：显示退出码和日志路径
+├── install.ps1                # 安装到 %LOCALAPPDATA%\Programs，创建开始菜单快捷方式
+├── uninstall.ps1              # 移除程序，保留数据
 └── boss-job-helper-portable-win-x64.zip
 ```
 
@@ -294,11 +322,20 @@ dist\
 
 | 文件 | 体积 |
 |---|---|
-| `BossJobHelper.exe` | 57 MB（59,845,111 bytes） |
+| `BossJobHelper.exe`（dist-next） | 57 MB（59,874,454 bytes） |
 | `native/webview2-host.exe` | 3.1 MB（3,251,915 bytes） |
 | `native/WebView2Loader.dll` | 161 KB（164,704 bytes） |
-| 解压后合计 | 60 MB（63,261,730 bytes） |
-| portable zip | 23 MB（24,546,737 bytes） |
+| 解压后合计 | 60 MB（63,291,073 bytes） |
+| portable zip | 23 MB（24,576,453 bytes） |
+
+安装（可选，无需管理员）：
+
+```powershell
+cd dist-next
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Desktop
+```
+
+`install.ps1` 会把程序复制到 `%LOCALAPPDATA%\Programs\BossJobHelper`，创建开始菜单快捷方式；`uninstall.ps1` 只删程序，不删 `%LOCALAPPDATA%\BossJobHelper` 数据。
 
 体积优化说明：
 
@@ -401,9 +438,9 @@ WebView2 无法在指定的 `userDataFolder` 创建控制器。常见原因：
 |---|---|---|
 | Round 1 | 窗口 + 独立 Profile + 登录态验证 + CDP + API 体检 | ✅ |
 | Round 2 | 阶段一列表采集 + SQLite + 筛选 UI | ✅ |
-| Round 3 | 阶段二详情补全 + 限速 + 风控停止 | 待开始 |
-| Round 4 | 增量更新 + 按城市导出 + 80MB 拆分 | 待开始 |
-| Round 5 | 错误处理 + 日志 + README/安装包 | 待开始 |
+| Round 3 | 阶段二详情补全 + 限速 + 风控停止 | ✅ |
+| Round 4 | 增量更新 + 按城市导出 + 80MB 拆分 | ✅ |
+| Round 5 | 错误处理 + 日志 + README/打包打磨 | ✅（真实登录联调待用户扫码） |
 
 每轮结束更新本 README 与 `docs/DEVELOPMENT.md`，一轮一个 commit。
 

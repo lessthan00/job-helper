@@ -132,4 +132,39 @@ function getJobById({ database, jobId }) {
   return rowToJob(row);
 }
 
-module.exports = { queryJobs, getJobById, rowToJob };
+function parseWelfare(value) {
+  if (!value) return [];
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed.map(String) : [];
+  } catch {
+    return String(value)
+      .split(/[,，、|]/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+  }
+}
+
+function getJobWithDetail({ database, jobId }) {
+  const db = database.db || database;
+  const job = getJobById({ database: db, jobId });
+  const row = db
+    .prepare(
+      'SELECT description, welfare, company_size, boss_active, fetched_at FROM jobs_detail WHERE job_id = ?',
+    )
+    .get(jobId);
+  return {
+    ...job,
+    detail: row
+      ? {
+          description: row.description || '',
+          welfare: parseWelfare(row.welfare),
+          company_size: row.company_size || '',
+          boss_active: row.boss_active || '',
+          fetched_at: row.fetched_at || '',
+        }
+      : null,
+  };
+}
+
+module.exports = { queryJobs, getJobById, getJobWithDetail, rowToJob, parseWelfare };

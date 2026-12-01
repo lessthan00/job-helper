@@ -1,15 +1,26 @@
 'use strict';
 
+const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { createUiServer } = require('./ui_server');
 const { BossSession } = require('./boss_session');
 const { BasicCollector } = require('./collector_basic');
-const { queryJobs } = require('./job_query');
+const { DetailCollector } = require('./collector_detail');
+const { queryJobs, getJobWithDetail } = require('./job_query');
+const { exportCityJobs } = require('./export');
 const { resolveCity } = require('./boss_api');
 const { detectWebView2Runtime, formatBytes } = require('./runtime_check');
 const { paths, ensureRuntimeDirs } = require('./paths');
 const { AppError } = require('./errors');
 const { releaseSingleInstance } = require('./single_instance');
+
+function safeTimestamp(date = new Date()) {
+  return date
+    .toISOString()
+    .replace(/[-:]/g, '')
+    .replace('T', '-')
+    .slice(0, 15);
+}
 
 function waitForEvent(emitter, event, timeoutMs) {
   return new Promise((resolve, reject) => {
@@ -37,7 +48,10 @@ class Application {
     this.instance = instance;
     this.session = new BossSession({ cdp, config, logger });
     this.collector = new BasicCollector({ cdp, config, db, logger });
+    this.detailCollector = new DetailCollector({ cdp, config, db, logger });
     this.collection = null;
+    this.detail = null;
+    this.lastExport = null;
     this.controlWindow = null;
     this.bossWindow = null;
     this.ui = null;
@@ -78,7 +92,13 @@ class Application {
         checkSession: (body) => this.checkSession(body),
         startCollection: (body) => this.startCollection(body),
         cancelCollection: () => this.cancelCollection(),
+        startDetail: (body) => this.startDetail(body),
+        cancelDetail: () => this.cancelDetail(),
         getJobs: (query) => this.getJobs(query),
+        getJobDetail: (jobId) => this.getJobDetail(jobId),
+        chooseExportDir: () => this.chooseExportDir(),
+        exportJobs: (body) => this.exportJobs(body),
+        openExportDir: (body) => this.openExportDir(body),
         openDataDir: () => this.openDataDir(),
         quit: () => this.shutdown('ui-quit'),
       },
@@ -257,6 +277,8 @@ class Application {
       },
       cdp: this._cdpState,
       collection: this.collection,
+      detail: this.detail,
+      export: this.lastExport,
       boss: {
         windowOpen: Boolean(this.bossWindow && !this.bossWindow.isDestroyed()),
         loginState: this.session.lastCheck
@@ -446,6 +468,93 @@ class Application {
     return this.collection;
   }
 
+  async startDetail(body = {}) {
+    if (
+      this.detail &&
+      ['starting', 'running', 'waiting', 'cancelling'].includes(this.detail.state)
+    ) {
+      throw new AppError('DETAIL_RUNNING', '已有详情任务在运行，请等待完成或先停止');
+    }
+    const jobIds = Array.isArray(body.jobIds) ? body.jobIds : [];
+    if (jobIds.length === 0) {
+      throw new AppError('DETAIL_EMPTY', '请先在职位列表中勾选要补全的职位');
+    }
+    if (jobIds.length > this.config.rateLimit.maxDetailRequestsPerRun) {
+      throw new AppError(
+        'DETAIL_LIMIT',
+        `单次详情最多 ${this.config.rateLimit.maxDetailRequestsPerRun} 条，当前选中 ${jobIds.length} 条`,
+      );
+    }
+
+    const target = await this.session.findTarget();
+    if (!target) {
+      await this.openBossWindow({ reason: 'detail' });
+      throw new AppError(
+        'BOSS_WINDOW_REQUIRED',
+        '已打开 BOSS 登录窗口，请先扫码登录，再回来补全详情',
+      );
+    }
+
+    this.detail = {
+      id: null,
+      state: 'starting',
+      total: jobIds.length,
+      processed: 0,
+      succeeded: 0,
+      failed: 0,
+      unavailable: 0,
+      requests: 0,
+      consecutiveFailures: 0,
+      code: null,
+      message: '准备补全详情…',
+      startedAt: new Date().toISOString(),
+      finishedAt: null,
+    };
+    const placeholderId = `pending-detail-${Date.now()}`;
+    this.detail.id = placeholderId;
+
+    this.detailCollector
+      .run({
+        jobIds,
+        onProgress: (snapshot) => {
+          if (!this.detail || this.detail.id === placeholderId || this.detail.id === snapshot.id) {
+            this.detail = snapshot;
+          }
+        },
+      })
+      .then((final) => {
+        this.detail = final;
+      })
+      .catch((error) => {
+        this.logger.error('详情任务异常结束', { error });
+        this.detail = {
+          ...(this.detail || {}),
+          state: 'error',
+          message: error.message || '详情任务异常结束',
+          finishedAt: new Date().toISOString(),
+        };
+      });
+
+    return this.detail;
+  }
+
+  cancelDetail() {
+    if (!this.detail || !['starting', 'running', 'waiting'].includes(this.detail.state)) {
+      throw new AppError('NO_ACTIVE_DETAIL', '当前没有正在运行的详情任务');
+    }
+    this.detailCollector.cancel();
+    this.detail = {
+      ...this.detail,
+      state: 'cancelling',
+      message: '正在停止详情补全…',
+    };
+    return this.detail;
+  }
+
+  async getJobDetail(jobId) {
+    return getJobWithDetail({ database: this.db, jobId });
+  }
+
   async getJobs(query = {}) {
     return queryJobs({
       database: this.db,
@@ -458,6 +567,64 @@ class Application {
       page: query.page || 1,
       pageSize: query.pageSize || 50,
     });
+  }
+
+  async chooseExportDir() {
+    if (!this.controlWindow || this.controlWindow.isDestroyed()) {
+      throw new AppError('WINDOW_NOT_READY', '控制台窗口尚未就绪');
+    }
+    const selected = await this.controlWindow.dialog.selectFolder({
+      title: '选择 JSON 导出目录',
+      defaultPath: paths.exportsDir,
+    });
+    return {
+      path: selected || null,
+      defaultPath: paths.exportsDir,
+    };
+  }
+
+  exportJobs(body = {}) {
+    const city = String(body.city || '').trim();
+    if (!city) {
+      throw new AppError('CITY_REQUIRED', '导出必须指定城市');
+    }
+    const mode = String(body.mode || 'all');
+    const outputDir = body.outputDir
+      ? path.resolve(String(body.outputDir))
+      : path.join(paths.exportsDir, safeTimestamp());
+    const result = exportCityJobs({
+      db: this.db,
+      city,
+      outputDir,
+      mode,
+      queryCondition: body.queryCondition && typeof body.queryCondition === 'object'
+        ? body.queryCondition
+        : { city },
+      splitAtBytes: this.config.export.splitAtBytes,
+      hardLimitBytes: this.config.export.hardLimitBytes,
+    });
+    this.lastExport = result;
+    this.logger.info('JSON 导出完成', {
+      city: result.city,
+      mode: result.mode,
+      files: result.files.length,
+      total: result.filteredTotal,
+      outputDir: result.outputDir,
+    });
+    return result;
+  }
+
+  openExportDir(body = {}) {
+    const target = body.outputDir || this.lastExport?.outputDir || paths.exportsDir;
+    const resolved = path.resolve(String(target));
+    const child = spawn('explorer.exe', [resolved], {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true,
+    });
+    child.unref();
+    this.logger.info('打开导出目录', { path: resolved });
+    return { path: resolved };
   }
 
   openDataDir() {
@@ -479,6 +646,7 @@ class Application {
 
     if (this._cdpTimer) clearInterval(this._cdpTimer);
     try { this.collector.cancel(); } catch { /* ignore */ }
+    try { this.detailCollector.cancel(); } catch { /* ignore */ }
     try { await this.cdp.close(); } catch { /* ignore */ }
     try { await this.ui?.close(); } catch { /* ignore */ }
 

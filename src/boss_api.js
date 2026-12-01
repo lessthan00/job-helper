@@ -84,6 +84,23 @@ function buildJobListUrl({
   return `${url.pathname}${url.search}`;
 }
 
+function buildJobDetailUrl({
+  origin = 'https://www.zhipin.com',
+  pathname = '/wapi/zpgeek/job/detail.json',
+  securityId = '',
+  encryptJobId = '',
+}) {
+  const url = new URL(pathname, origin);
+  if (securityId) {
+    url.searchParams.set('securityId', String(securityId));
+  } else if (encryptJobId) {
+    url.searchParams.set('encryptJobId', String(encryptJobId));
+  } else {
+    throw new AppError('DETAIL_ID_MISSING', '详情请求缺少 securityId / encryptJobId');
+  }
+  return `${url.pathname}${url.search}`;
+}
+
 function asNumber(value) {
   if (typeof value === 'number' && Number.isFinite(value)) return value;
   if (typeof value === 'string' && /^-?\d+$/.test(value)) return Number(value);
@@ -257,6 +274,7 @@ module.exports = {
   loadCityCodes,
   resolveCity,
   buildJobListUrl,
+  buildJobDetailUrl,
   classifyListPayload,
   mapJobListItem,
   isLikelyHtml,

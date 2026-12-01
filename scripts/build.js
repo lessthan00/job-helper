@@ -8,7 +8,10 @@ const { spawnSync } = require('node:child_process');
 const { formatBytes } = require('../src/runtime_check');
 
 const root = path.resolve(__dirname, '..');
-const dist = path.join(root, 'dist');
+const outArg = process.argv.find((arg) => arg.startsWith('--out-dir='));
+const dist = outArg
+  ? path.resolve(root, outArg.slice('--out-dir='.length))
+  : path.join(root, 'dist');
 const nativeDir = path.join(dist, 'native');
 const pkgBin = path.join(root, 'node_modules', '@yao-pkg', 'pkg', 'lib-es5', 'bin.js');
 const hostSrc = path.join(root, 'node_modules', 'webview-node', 'bin', 'webview2-host.exe');
@@ -26,6 +29,13 @@ function fail(message) {
 
 function ensureFile(file, label) {
   if (!fs.existsSync(file)) fail(`${label} 不存在：${file}`);
+}
+
+function copyInstaller() {
+  for (const file of ['install.ps1', 'uninstall.ps1']) {
+    const source = path.join(root, 'installer', file);
+    if (fs.existsSync(source)) fs.copyFileSync(source, path.join(dist, file));
+  }
 }
 
 function copyDebugLauncher() {
@@ -102,7 +112,7 @@ function makeZip() {
   try { fs.unlinkSync(zipPath); } catch { /* ignore */ }
   const result = spawnSync(
     'tar.exe',
-    ['-a', '-c', '-f', zipPath, '-C', dist, 'BossJobHelper.exe', 'native', 'run-debug.cmd'],
+    ['-a', '-c', '-f', zipPath, '-C', dist, 'BossJobHelper.exe', 'native', 'run-debug.cmd', 'install.ps1', 'uninstall.ps1'],
     { cwd: root, encoding: 'utf8', windowsHide: true },
   );
   if (result.status !== 0) {
@@ -117,6 +127,7 @@ function main() {
   try { fs.unlinkSync(path.join(dist, 'README.md')); } catch { /* ignore */ }
   copyNative();
   copyDebugLauncher();
+  copyInstaller();
 
   if (dirOnly) {
     process.stdout.write(`已准备 dist/native（${formatBytes(fs.statSync(path.join(nativeDir, 'webview2-host.exe')).size)} host）\n`);

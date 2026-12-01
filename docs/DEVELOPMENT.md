@@ -209,11 +209,11 @@ UI 归类为“触发风控”并停止。`code=35` 已加入 `classifyListPaylo
 
 | 文件 | 体积 |
 |---|---|
-| `BossJobHelper.exe` | 57 MB / 59,845,111 bytes |
+| `BossJobHelper.exe`（dist-next） | 57 MB / 59,874,454 bytes |
 | `native/webview2-host.exe` | 3.1 MB |
 | `native/WebView2Loader.dll` | 161 KB |
-| 解压后合计 | 60 MB / 63,261,730 bytes |
-| portable zip | 23 MB / 24,546,737 bytes |
+| 解压后合计 | 60 MB / 63,291,073 bytes |
+| portable zip | 23 MB / 24,576,453 bytes |
 
 打包后自动执行 `BossJobHelper.exe --self-test`，验证了快照内 UI/config/schema、`node:sqlite`、native host 和 WebView2 Runtime。实际启动打包版验证：`mode: packaged`，两个 target、CDP 可用、无令牌请求返回 403、退出后 host/CDP 清理。
 
@@ -302,3 +302,63 @@ tests 22 / pass 21 / fail 0 / skipped 1（真实 CDP 集成默认跳过）
 3. 详情/导出 Round 3–4；
 4. 安装包/图标 Round 5；
 5. 采集请求次数 UI 已显示，详情请求上限 Round 3 实现。
+
+---
+
+## Round 3 · 详情补全（2026-12-01）
+
+### 实现
+
+- `src/collector_detail.js`：详情循环、2.5–4.5 秒随机间隔、500 条上限、连续 3 次失败停止；
+- `src/detail_parser.js`：解析 `zpData.jobInfo/jobDetail/brandComInfo/bossInfo`，HTML → 纯文本；
+- `src/boss_api.js`：`buildJobDetailUrl`，`securityId` 优先、`encryptJobId` 兜底；
+- `/api/detail/start`、`/api/detail/cancel`、`/api/jobs/:id`；
+- UI：详情进度卡、勾选补全、JD 弹窗。
+
+### 实测
+
+- 未登录真实详情请求返回 `code=35`，UI 立即停止；
+- mock `code=0` 验证 JD/福利/公司规模/招聘者写入；
+- 预置详情数据后弹窗正确展示。
+
+### 已知
+
+- 真实登录后的详情 `code=0` 仍需扫码验证；
+- 被动旁听兼容模式仍未启用，等用户决定。
+
+---
+
+## Round 4 · 按城市导出（2026-12-01）
+
+### 实现
+
+- `src/export.js`：城市筛选、增量筛选、紧凑 JSON 分块、80MB 软阈值/100MB 硬阈值；
+- `app_meta.last_export_at` 成功导出后更新；
+- `/api/export`、`/api/export/choose-dir`、`/api/export/open`；
+- UI 阶段三导出卡：城市、模式、目录、文件列表。
+
+### 实测
+
+- 上海 3 条 → 1 个文件 `上海_001.json`；
+- JSON 含 JD、福利、公司规模、boss_name/boss_title、source_url；
+- 小阈值测试生成多文件，meta 合法；
+- 增量测试：第一次 2 条、第二次 0 条、新增后 1 条。
+
+### 测试
+
+```text
+npm test
+tests 30 / pass 29 / fail 0 / skipped 1（真实 CDP 默认跳过，测试数含详情/导出新增用例）
+```
+
+---
+
+## Round 5 · 收尾（2026-12-01）
+
+- 启动日志 `logs/boot.log` + 可写目录回退；
+- 默认 Console 子系统，`run-debug.cmd` 显示退出码/日志；
+- `--out-dir` 安全构建（当前用户旧版占用 dist 时输出 dist-next）；
+- `install.ps1` / `uninstall.ps1`，安装到 `%LOCALAPPDATA%\Programs\BossJobHelper`；
+- README/开发文档/验收文档同步；构建体积回填；
+- 未做 NSIS，使用 portable zip + PowerShell 安装脚本；
+- 真实登录 `code=0` 仍是唯一未完成联调项。

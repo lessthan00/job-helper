@@ -562,6 +562,171 @@ code {
   font-size: 14px;
 }
 
+.detail-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 13px;
+}
+
+.detail-hint {
+  color: var(--ink-faint);
+  font-size: 10px;
+  text-align: right;
+}
+
+.detail-view {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--teal);
+  cursor: pointer;
+  font-family: var(--font);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.detail-view:hover {
+  text-decoration: underline;
+}
+
+.export-result {
+  margin-top: 12px;
+  color: var(--ink-soft);
+  font-size: 11.5px;
+}
+
+.export-result:empty {
+  display: none;
+}
+
+.export-file {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border-bottom: 1px dashed var(--line);
+  font-family: var(--mono);
+  font-size: 10.5px;
+}
+
+.export-file:last-child {
+  border-bottom: 0;
+}
+
+.export-file .export-path {
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.export-file .export-size {
+  flex: 0 0 auto;
+  color: var(--ink-faint);
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 28px;
+  background: rgba(20, 29, 27, 0.42);
+  backdrop-filter: blur(3px);
+}
+
+.modal {
+  position: relative;
+  width: min(760px, 100%);
+  max-height: min(720px, calc(100vh - 56px));
+  overflow: auto;
+  padding: 28px 30px 30px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--card);
+  box-shadow: 0 28px 80px rgba(20, 29, 27, 0.28);
+}
+
+.modal-close {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fffefb;
+  color: var(--ink-soft);
+  cursor: pointer;
+  font-size: 19px;
+  line-height: 1;
+}
+
+.modal-close:hover {
+  border-color: var(--teal);
+  color: var(--teal);
+}
+
+.modal-kicker {
+  color: var(--teal);
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 1.4px;
+}
+
+.modal h2 {
+  margin: 8px 44px 6px 0;
+  font-size: 22px;
+  letter-spacing: -0.4px;
+}
+
+.modal-meta {
+  margin: 0 0 18px;
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.modal-section {
+  margin-top: 18px;
+}
+
+.modal-section h3 {
+  margin: 0 0 7px;
+  color: var(--ink-faint);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+}
+
+.modal-desc {
+  max-height: 340px;
+  overflow: auto;
+  padding: 13px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #faf7f0;
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 1.85;
+  white-space: pre-wrap;
+}
+
+.modal-welfare {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--ink-soft);
+  font-size: 11.5px;
+}
+
+.modal-welfare .summary-chip {
+  height: 26px;
+}
+
 .btn-next {
   width: auto;
   height: 34px;
@@ -603,6 +768,8 @@ code {
 .collect-card,
 .progress-card,
 .jobs-card,
+.detail-card,
+.export-card,
 .status-card,
 .action-card,
 .log-card {

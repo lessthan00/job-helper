@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const {
   resolveCity,
   buildJobListUrl,
+  buildJobDetailUrl,
   classifyListPayload,
   mapJobListItem,
   isLikelyHtml,
@@ -39,6 +40,15 @@ test('buildJobListUrl：只生成同源相对路径，转义关键词', () => {
 test('buildJobListUrl：拒绝缺失/非法城市码', () => {
   assert.throws(() => buildJobListUrl({ cityCode: '' }), /城市码不合法/);
   assert.throws(() => buildJobListUrl({ cityCode: '123' }), /城市码不合法/);
+});
+
+test('buildJobDetailUrl：securityId 优先，缺省回退 encryptJobId', () => {
+  const withSecurity = buildJobDetailUrl({ securityId: 'sec/1', encryptJobId: 'job-1' });
+  assert.match(withSecurity, /^\/wapi\/zpgeek\/job\/detail\.json\?/);
+  assert.match(withSecurity, /securityId=sec%2F1/);
+  const withJobId = buildJobDetailUrl({ securityId: '', encryptJobId: 'job-1' });
+  assert.match(withJobId, /encryptJobId=job-1/);
+  assert.throws(() => buildJobDetailUrl({}), /缺少 securityId/);
 });
 
 test('classifyListPayload：code=0 + jobList = success', () => {

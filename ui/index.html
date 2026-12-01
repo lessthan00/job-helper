@@ -252,8 +252,71 @@
 
               <div class="selection-bar">
                 <span>已选 <strong id="selected-count">0</strong> 条</span>
-                <button type="button" class="btn btn-primary btn-next" id="detail-next" disabled>下一步：补全详情（Round 3）</button>
+                <button type="button" class="btn btn-primary btn-next" id="detail-next" disabled>补全选中详情</button>
               </div>
+            </section>
+
+            <section class="card detail-card">
+              <div class="card-head">
+                <div>
+                  <h2>阶段二 · 详情补全</h2>
+                  <p class="card-sub" id="detail-sub">勾选职位后，逐条补全 JD、福利、公司规模和招聘者状态</p>
+                </div>
+                <span class="state-badge state-unknown" id="detail-badge">未开始</span>
+              </div>
+
+              <div class="progress-track" aria-hidden="true">
+                <div class="progress-bar" id="detail-bar"></div>
+              </div>
+
+              <div class="metric-grid metric-grid-compact">
+                <div class="metric">
+                  <span class="metric-label">总数</span>
+                  <strong id="detail-total">0</strong>
+                </div>
+                <div class="metric">
+                  <span class="metric-label">已处理</span>
+                  <strong id="detail-processed">0</strong>
+                </div>
+                <div class="metric">
+                  <span class="metric-label">成功</span>
+                  <strong id="detail-succeeded">0</strong>
+                </div>
+                <div class="metric">
+                  <span class="metric-label">失败/不可用</span>
+                  <strong id="detail-failed">0</strong>
+                </div>
+              </div>
+
+              <div class="detail-actions">
+                <button type="button" class="btn btn-ghost btn-stop" id="detail-stop" disabled>停止详情</button>
+                <span class="detail-hint">详情间隔 2.5–4.5 秒 · 单次最多 500 条 · 连续 3 次失败停止</span>
+              </div>
+              <p class="collect-message" id="detail-message">等待勾选职位。</p>
+            </section>
+
+            <section class="card export-card">
+              <div class="card-head">
+                <div>
+                  <h2>阶段三 · 按城市导出</h2>
+                  <p class="card-sub">JSON 单文件软上限 80MB，硬上限 100MB；超过自动拆分</p>
+                </div>
+                <span class="tag">本地文件</span>
+              </div>
+
+              <div class="filter-form">
+                <input id="export-city" type="text" list="city-options" value="上海" placeholder="城市" aria-label="导出城市" />
+                <select id="export-mode" aria-label="导出模式">
+                  <option value="all">全部本地职位</option>
+                  <option value="incremental">仅上次导出后的新职位</option>
+                </select>
+                <button type="button" class="btn btn-ghost btn-filter" id="choose-export-dir">选择目录</button>
+                <button type="button" class="btn btn-primary btn-filter" id="export-btn">导出 JSON</button>
+                <button type="button" class="btn btn-ghost btn-filter" id="open-export-dir">打开导出目录</button>
+              </div>
+
+              <p class="form-note" id="export-dir-note">未选择目录时，导出到默认 exports 目录下的时间戳子目录。</p>
+              <div class="export-result" id="export-result"></div>
             </section>
           </div>
 
@@ -390,6 +453,10 @@
                 <span class="status-value" id="status-collection">空闲</span>
               </div>
               <div class="status-row">
+                <span class="status-name">详情任务</span>
+                <span class="status-value" id="status-detail">空闲</span>
+              </div>
+              <div class="status-row">
                 <span class="status-name">SQLite</span>
                 <span class="status-value" id="status-db">检测中</span>
               </div>
@@ -435,6 +502,23 @@
         <span class="footer-sep">·</span>
         <span>遇到验证码 / 滑块请手动处理，工具会停止详情采集</span>
       </footer>
+    </div>
+
+    <div class="modal-backdrop hidden" id="detail-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal">
+        <button type="button" class="modal-close" id="detail-close" aria-label="关闭">×</button>
+        <div class="modal-kicker">JOB DETAIL</div>
+        <h2 id="modal-title">职位详情</h2>
+        <p class="modal-meta" id="modal-meta"></p>
+        <div class="modal-section">
+          <h3>职位描述</h3>
+          <div class="modal-desc" id="modal-desc"></div>
+        </div>
+        <div class="modal-section">
+          <h3>福利 / 公司</h3>
+          <div class="modal-welfare" id="modal-welfare"></div>
+        </div>
+      </div>
     </div>
 
     <div class="toast hidden" id="toast" role="status"></div>
