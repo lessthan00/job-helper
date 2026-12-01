@@ -31,3 +31,6 @@ coverage/
 test/.tmp/
 *.png
 !docs/assets/*.png
+
+# 发布产物
+release/

@@ -15,7 +15,7 @@ SetCompressorDictSize 64
 !include "LogicLib.nsh"
 
 !ifndef APP_VERSION
-  !define APP_VERSION "0.5.1"
+  !define APP_VERSION "0.5.2"
 !endif
 !ifndef SRCDIR
   !define SRCDIR "..\dist"
@@ -69,6 +69,16 @@ VIAddVersionKey "LegalCopyright" "Local use only"
 
 Section "主程序（必需）" SecMain
   SectionIn RO
+
+  ; WebView2 Runtime 检查：Win11 通常自带；静默安装不弹窗。
+  IfSilent webview2_ok
+    ReadRegStr $0 HKLM "SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" "pv"
+    StrCmp $0 "" 0 webview2_ok
+    ReadRegStr $0 HKCU "Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" "pv"
+    StrCmp $0 "" 0 webview2_ok
+    MessageBox MB_ICONINFORMATION|MB_OK "未检测到 Microsoft Edge WebView2 Runtime。$\r$\n$\r$\nWindows 11 通常自带；若被精简或卸载，请先安装 Evergreen Runtime：$\r$\nhttps://developer.microsoft.com/microsoft-edge/webview2/$\r$\n$\r$\n仍可继续安装，程序启动时会再次提示。"
+  webview2_ok:
+
   SetOutPath "$INSTDIR"
   SetOverwrite on
 

@@ -26,7 +26,6 @@ function setup() {
     },
     collection: null,
     detail: null,
-    isManualBusy: () => false,
     focusBossWindow: () => {
       calls.focus += 1;
     },
@@ -272,18 +271,3 @@ test('AutoPilot：列表返回 login_required 时进入注意状态并聚焦窗�
   }
 });
 
-test('AutoPilot：手动任务进行中时让路', async () => {
-  const ctx = setup();
-  try {
-    ctx.store.add({ city: '成都', keyword: '', pages: 3 });
-    ctx.app.isManualBusy = () => true;
-    ctx.autopilot.enabled = true;
-    ctx.autopilot._stopped = false;
-    ctx.autopilot._warmupUntil = 0;
-    await ctx.autopilot._tick();
-    assert.equal(ctx.calls.list.length, 0);
-    assert.equal(ctx.autopilot.state, 'waiting');
-  } finally {
-    finish(ctx);
-  }
-});

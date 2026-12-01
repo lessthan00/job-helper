@@ -8,7 +8,7 @@ const { paths, expandEnvironment } = require('./paths');
 const DEFAULTS = {
   app: {
     name: 'BOSS 职位整理助手',
-    version: '0.5.1',
+    version: '0.5.2',
     autoOpenBossWindow: true,
     openBossOnStart: true,
   },

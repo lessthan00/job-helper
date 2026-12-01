@@ -1,6 +1,6 @@
 {
   "name": "boss-job-helper",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "private": true,
   "description": "Windows 11 本机运行的 BOSS 直聘职位信息辅助整理工具（WebView2 + Node.js，只读采集）",
   "main": "src/main.js",
@@ -15,7 +15,8 @@
     "build:installer": "node scripts/build.js --nsis",
     "build:gui": "node scripts/build.js --gui",
     "build:dir": "node scripts/build.js --dir-only",
-    "import:legacy": "node scripts/import-legacy.js"
+    "import:legacy": "node scripts/import-legacy.js",
+    "release": "node scripts/build-release.js"
   },
   "engines": {
     "node": ">=22.13.0"

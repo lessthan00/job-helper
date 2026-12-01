@@ -507,3 +507,13 @@ tests 30 / pass 29 / fail 0 / skipped 1（真实 CDP 默认跳过，测试数含
 - 删除控制台约 295 行死代码与后端手动接口，`$('id')` 缺失为 0；
 - 测试 49 / 通过 48 / 跳过 1；真实 834 条库 UI 烟测无异常，jobs API 32ms；
 - 打包 exe 59,928,176 bytes，安装包 16,986,183 bytes。
+
+---
+
+## Round 12 · 安装包与循环修复（2026-12-01）
+
+- 修复 `isManualBusy` 被误删导致的自动采集 TypeError（移除调用 + 补 stack 日志）；
+- 新增 `scripts/build-release.js`（npm run release）：构建 + release/v<ver> + 安装说明 + SHA256 + 桌面副本；
+- NSIS 增加 WebView2 检测（静默跳过）、安装写自启、卸载删自启；
+- 实测安装/卸载退出码 0，快捷方式与自启项正确，数据保留；
+- 版本 0.5.2：exe 59,928,140 bytes，安装包 16,988,294 bytes。

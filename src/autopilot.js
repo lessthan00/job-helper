@@ -255,7 +255,10 @@ class AutoPilot {
     try {
       await this._tick();
     } catch (error) {
-      this.logger.error('自动采集循环异常', { error });
+      this.logger.error('自动采集循环异常', {
+        error: error.message,
+        stack: error.stack,
+      });
       this.state = 'idle';
       this.message = `自动采集异常：${error.message || error}`;
     } finally {
@@ -292,12 +295,6 @@ class AutoPilot {
       this.message = '启动预热中，稍后开始自动巡检…';
       return;
     }
-    if (this.app.isManualBusy()) {
-      this.state = 'waiting';
-      this.message = '手动任务进行中，自动采集让路';
-      return;
-    }
-
     const gate = this.app.gate;
     if (gate.blocked) {
       const block = gate.snapshot().block || {};

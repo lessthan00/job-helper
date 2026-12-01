@@ -2,7 +2,7 @@
 
 > Windows 11 本机运行的 BOSS 直聘职位信息辅助整理工具。独立 WebView2 窗口复用真实登录态，Node.js 负责业务逻辑，SQLite 去重，按城市导出 JSON。
 
-**当前状态：v0.5.1 / Round 11 可运行。** 控制台只剩一页：持续采集 + 本地职位 + 导出/导入。手动采集、采集进度、接口体检已移除；首次运行默认开启自动采集，安装版默认写入开机自启；导出的 JSON 可在另一台机器/另一个人导入并按 `job_id` 去重合并。
+**当前状态：v0.5.2 / Round 12 可运行。** 控制台只剩一页：持续采集 + 本地职位 + 导出/导入。手动采集、采集进度、接口体检已移除；首次运行默认开启自动采集，安装版默认写入开机自启；导出的 JSON 可在另一台机器/另一个人导入并按 `job_id` 去重合并。
 
 ![控制台](docs/assets/round2-ui.png)
 
@@ -366,7 +366,7 @@ npm run build -- --out-dir=dist-next   # exe 正在运行时输出到新目录�
 ```text
 dist\ 或 dist-next\
 ├── BossJobHelper.exe
-├── BossJobHelper-Setup-0.5.1.exe   # NSIS 安装包（双击即装）
+├── BossJobHelper-Setup-0.5.2.exe   # NSIS 安装包（双击即装）
 ├── native\webview2-host.exe
 ├── native\WebView2Loader.dll
 ├── run-debug.cmd              # 双击排错：显示退出码和日志路径
@@ -383,18 +383,18 @@ dist\ 或 dist-next\
 
 | 文件 | 体积 |
 |---|---|
-| `BossJobHelper.exe` | 57.1 MiB（59,928,176 bytes） |
+| `BossJobHelper.exe` | 57.1 MiB（59,928,140 bytes） |
 | `native/webview2-host.exe` | 3.1 MiB（3,251,915 bytes） |
 | `native/WebView2Loader.dll` | 161 KiB（164,704 bytes） |
-| 安装后合计 | 60.4 MiB（63,344,795 bytes） |
-| portable zip | 23.4 MiB（24,629,873 bytes） |
-| **NSIS 安装包** | **16.2 MiB（16,986,183 bytes）** |
+| 安装后合计 | 60.4 MiB（63,344,759 bytes） |
+| portable zip | 23.4 MiB（24,629,855 bytes） |
+| **NSIS 安装包** | **16.2 MiB（16,988,294 bytes）** |
 
 安装（无需管理员）：
 
 ```powershell
 # 方式一：NSIS 安装包（推荐）
-.\BossJobHelper-Setup-0.5.1.exe
+.\BossJobHelper-Setup-0.5.2.exe
 
 # 方式二：PowerShell 便携安装
 powershell -ExecutionPolicy Bypass -File .\install.ps1 -Desktop
@@ -412,6 +412,27 @@ NSIS 安装到 `%LOCALAPPDATA%\Programs\BossJobHelper`，创建开始菜单与�
 - pkg 层实测 GZip 59.9 MB / Brotli 59.3 MB / Zstd 59.8 MB，选 GZip（Brotli 仅小 1%，首启更慢）；
 - NSIS 用 LZMA solid（64 MB 字典），把 60.4 MB 压到 16.1 MB，相当于解压后的 26.7%；
 - 体积大头是 Node 运行时（约 57 MB）。再往下压需要 Node SEA/更小运行时或换掉 Node 宿主，与“业务逻辑全在 Node 侧”冲突，不做。
+
+---
+
+## 分享给别人（安装包）
+
+运行：
+
+```powershell
+npm run release
+```
+
+产物在 `release\v<version>\`：
+
+- `BossJobHelper-Setup-<version>.exe`：双击安装，按用户安装、无需管理员；
+- `boss-job-helper-portable-win-x64.zip`：便携版；
+- `安装说明.txt`：安装、首次使用、数据目录、卸载说明；
+- `SHA256SUMS.txt`：校验值。
+
+安装包会检测 WebView2 Runtime，缺失时提示下载地址；安装时默认写入开机自启（HKCU Run），卸载会删除自启项但保留 `%LOCALAPPDATA%\BossJobHelper` 数据。当前版本安装包约 16.2 MB，接收方无需安装 Node.js。
+
+> 如果双击安装包静默退出（退出码 2），先复制到桌面或下载目录再运行——个别受限工作区会拦截 NSIS 自解压。
 
 ---
 
@@ -496,7 +517,7 @@ WebView2 无法在指定的 `userDataFolder` 创建控制器。常见原因：
 1. 安装 Node.js ≥ 22.13（源码运行）或直接用安装包/打包产物；
 2. 确认 WebView2 Runtime 存在（Win11 通常自带）；
 3. 源码：复制仓库 → `npm install` → `npm start`；
-4. 安装包：复制 `BossJobHelper-Setup-0.5.1.exe` 到目标机 → 双击安装；
+4. 安装包：复制 `BossJobHelper-Setup-0.5.2.exe` 到目标机 → 双击安装；
 5. 便携版：复制整个 `dist`（含 `native/`）→ 双击 `BossJobHelper.exe`；
 6. 登录态不随仓库迁移；首次在新机器上重新扫码；
 7. 如需带走数据，复制 `%LOCALAPPDATA%\BossJobHelper\data\`（不要把 `WebView2\` 目录跨机器复制）。
@@ -518,6 +539,7 @@ WebView2 无法在指定的 `userDataFolder` 创建控制器。常见原因：
 | Round 9 | 省份范围 + 无页数上限 + 控制台改版 | ✅ |
 | Round 10 | 移除手动采集 + 默认自动/自启 + JSON 导入导出 | ✅ |
 | Round 11 | 稳定性优化：CSP、循环重入、退避、死代码清理 | ✅ |
+| Round 12 | 可分享安装包：WebView2 检测、安装说明、SHA256 | ✅ |
 
 每轮结束更新本 README 与 `docs/DEVELOPMENT.md`，一轮一个 commit。
 
