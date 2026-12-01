@@ -2,7 +2,7 @@
 
 > Windows 11 本机运行的 BOSS 直聘职位信息辅助整理工具。独立 WebView2 窗口复用真实登录态，Node.js 负责业务逻辑，SQLite 去重，按城市导出 JSON。
 
-**当前状态：Round 4（详情补全 + 按城市导出）可运行。** 已完成独立 WebView2 窗口/私有 Profile/CDP、阶段一列表采集、SQLite 去重/增量、招聘者展示、阶段二详情补全、按城市 JSON 导出和 80MB 自动拆分。Round 5 只剩最终文档/打包打磨。
+**当前状态：Round 4/5 可运行，真实登录已验证阶段一；详情补全第 1 条成功，第 2 条触发 `code=37` 并按规则停止。** 已完成独立 WebView2 窗口/私有 Profile/CDP、阶段一列表采集、SQLite 去重/增量、招聘者展示、阶段二详情补全、按城市 JSON 导出和 80MB 自动拆分。
 
 > 你当前打开的旧版可能仍占用 `dist\BossJobHelper.exe`。最新构建已放到 **`dist\BossJobHelper-next.exe`**（不覆盖旧文件），并会优先复用已有的 `dist\BossJobHelper-data`，登录态和数据库不丢。关闭旧窗口后运行 `dist\run-next.cmd` 或 `BossJobHelper-next.exe` 即可。新版包含详情补全、按城市导出、招聘者字段、schema v2 和可写目录回退。
 
@@ -95,7 +95,9 @@ BOSS 直聘的职位信息适合按城市、关键词、薪资、经验、学历
 ### Round 3–4 实测结论
 
 - 详情 API 路径：`/wapi/zpgeek/job/detail.json?securityId=...`；解析 `zpData.jobInfo/jobDetail/brandComInfo/bossInfo`；
-- 未登录真实详情请求返回 `code=35/37`，任务立即停止；mock `code=0` 验证 JD/福利/公司规模/招聘者写入；
+- **真实登录阶段一**：上海/Python/3 页返回 `code=0`，写入 90 条；列表复检 `code=0`、30 条；
+- **真实详情**：第 1 条 `code=0`，JD 710 字、公司规模 100-499 人、招聘者“刚刚活跃”写入；第 2 条 `code=37` 立即停止；
+- mock `code=0` 验证详情字段写入；
 - 详情间隔 `2.5–4.5s`、单次上限 500、连续 3 次失败停止；
 - 详情弹窗显示 JD、福利、公司规模、招聘者昵称/头衔；
 - 导出实测：上海 3 条 → `上海_001.json`，meta 合法，包含招聘者字段和 JD；
@@ -105,7 +107,7 @@ BOSS 直聘的职位信息适合按城市、关键词、薪资、经验、学历
 
 ![按城市导出](docs/assets/round4-export.png)
 
-详细验收见 [docs/ROUND-2.md](docs/ROUND-2.md)、[docs/ROUND-3.md](docs/ROUND-3.md)、[docs/ROUND-4.md](docs/ROUND-4.md)、[docs/ROUND-5.md](docs/ROUND-5.md)。
+详细验收见 [docs/REAL-RUN-2026-12-01.md](docs/REAL-RUN-2026-12-01.md)、[docs/ROUND-2.md](docs/ROUND-2.md)、[docs/ROUND-3.md](docs/ROUND-3.md)、[docs/ROUND-4.md](docs/ROUND-4.md)、[docs/ROUND-5.md](docs/ROUND-5.md)。
 
 ---
 
@@ -457,9 +459,10 @@ WebView2 无法在指定的 `userDataFolder` 创建控制器。常见原因：
 
 ## 15. 已知限制
 
-- 真实登录后的 `code=0` 路径尚未在本机完成（需要用户扫码）；Round 2 已用 mock 响应验证采集/写库/筛选，但真实成功响应仍需登录后校准。
-- BOSS 接口/字段可能变化；当前只按公开列表字段映射，登录后需核对真实 `code=0` 响应。
-- 详情补全和 JSON 导出尚未实现（Round 3–4）。
+- 真实登录阶段一已验证；详情补全**第 1 条成功后第 2 条触发 `code=37`**，工具按规则停止。继续补全需要重新登录/处理环境校验，工具不会自动刷新 token。
+- 真实详情返回的福利字段为空（该条接口未返回 welfare），不是解析报错；后续可继续校准。
+- BOSS 接口/字段可能变化；列表/详情字段映射后续仍需按真实响应微调。
+- 被动旁听兼容模式未启用；登录后若频繁 37/35，可再决定是否加上。
 - `webview-node` 是社区包，若其 native host 行为变化，可能需要锁定版本或切 Tauri 壳。
 - 当前只支持 Windows x64。
 - CDP 调试端口仅绑定 `127.0.0.1`，但本机其他进程理论上可访问；工具退出即关闭。不要在不信任的多用户机器上运行。
