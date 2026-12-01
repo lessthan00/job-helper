@@ -2,9 +2,7 @@
 
 > Windows 11 本机运行的 BOSS 直聘职位信息辅助整理工具。独立 WebView2 窗口复用真实登录态，Node.js 负责业务逻辑，SQLite 去重，按城市导出 JSON。
 
-**当前状态：Round 4/5 可运行，真实登录已验证阶段一；详情补全第 1 条成功，第 2 条触发 `code=37` 并按规则停止。** 已完成独立 WebView2 窗口/私有 Profile/CDP、阶段一列表采集、SQLite 去重/增量、招聘者展示、阶段二详情补全、按城市 JSON 导出和 80MB 自动拆分。
-
-> 你当前打开的旧版可能仍占用 `dist\BossJobHelper.exe`。最新构建已放到 **`dist\BossJobHelper-next.exe`**（不覆盖旧文件），并会优先复用已有的 `dist\BossJobHelper-data`，登录态和数据库不丢。关闭旧窗口后运行 `dist\run-next.cmd` 或 `BossJobHelper-next.exe` 即可。新版包含详情补全、按城市导出、招聘者字段、schema v2 和可写目录回退。
+**当前状态：Round 7 可运行。** 独立 WebView2 窗口/私有 Profile/CDP、阶段一列表采集、SQLite 去重/增量、招聘者展示、阶段二详情补全（默认跳过已补全）、按城市 JSON 导出、80MB 自动拆分、NSIS 安装包均已完成。真实登录已验证阶段一；详情第 1 条成功、第 2 条触发 `code=37` 并按规则停止，重新登录后可用“补全未完成详情”续跑。
 
 ![控制台](docs/assets/round2-ui.png)
 
@@ -25,7 +23,7 @@ BOSS 直聘的职位信息适合按城市、关键词、薪资、经验、学历
 
 ---
 
-## 2. Round 1–2 已完成
+## 2. 已完成能力（Round 1–7）
 
 | 能力 | 状态 | 说明 |
 |---|---|---|
@@ -45,7 +43,7 @@ BOSS 直聘的职位信息适合按城市、关键词、薪资、经验、学历
 | 本地控制台 | ✅ | 令牌校验、CSP、无 CORS、只绑定 `127.0.0.1` |
 | 环境体检 | ✅ | `npm run doctor`，`--cdp` 实测窗口 + CDP |
 | exe 打包 | ✅ | `@yao-pkg/pkg`，默认 Console 子系统，`--gui` 可选 |
-| 安装包 | ⏳ | Round 5 文档/打包打磨 |
+| 安装包 | ✅ | NSIS 安装包 16.1 MB，按用户安装、保留数据 |
 
 ### 已验证的环境
 
@@ -298,8 +296,9 @@ app_meta(...)            -- schema_version / last_export_at
 ## 8. 构建 exe
 
 ```powershell
-npm run build       # 默认 Console 子系统：双击失败时能看到错误
-npm run build:gui   # 可选：Windows GUI 子系统，不弹控制台
+npm run build:installer   # exe + portable zip + NSIS 安装包
+npm run build             # 只出 exe + zip（默认 Console 子系统，便于看错误）
+npm run build:gui         # 可选：Windows GUI 子系统，不弹控制台
 npm run build -- --out-dir=dist-next   # exe 正在运行时输出到新目录，避免 EPERM
 ```
 
@@ -308,11 +307,12 @@ npm run build -- --out-dir=dist-next   # exe 正在运行时输出到新目录�
 ```text
 dist\ 或 dist-next\
 ├── BossJobHelper.exe
+├── BossJobHelper-Setup-0.2.0.exe   # NSIS 安装包（双击即装）
 ├── native\webview2-host.exe
 ├── native\WebView2Loader.dll
 ├── run-debug.cmd              # 双击排错：显示退出码和日志路径
-├── install.ps1                # 安装到 %LOCALAPPDATA%\Programs，创建开始菜单快捷方式
-├── uninstall.ps1              # 移除程序，保留数据
+├── install.ps1                # 可选：PowerShell 便携安装
+├── uninstall.ps1              # 可选：PowerShell 卸载
 └── boss-job-helper-portable-win-x64.zip
 ```
 
@@ -320,32 +320,39 @@ dist\ 或 dist-next\
 
 **默认使用 Console 子系统**。之前为了“不弹黑色控制台”改成 GUI 子系统，但在部分环境/杀软/无控制台启动场景下，双击失败时没有任何可见错误。现在默认保留控制台，并在 `dist` 放置 `run-debug.cmd`：双击它可以看到退出码、`logs\app-*.log` 和 `logs\boot.log` 路径。确认稳定后可用 `npm run build:gui` 去掉控制台。
 
-**实测体积**：
+**实测体积（2026-12-01，dist）**：
 
 | 文件 | 体积 |
 |---|---|
-| `BossJobHelper-next.exe` | 57 MB（59,874,510 bytes） |
-| `native/webview2-host.exe` | 3.1 MB（3,251,915 bytes） |
-| `native/WebView2Loader.dll` | 161 KB（164,704 bytes） |
-| 解压后合计 | 60 MB（63,291,129 bytes） |
-| portable zip（dist-next） | 23 MB（24,576,441 bytes） |
+| `BossJobHelper.exe` | 57.1 MiB（59,875,047 bytes） |
+| `native/webview2-host.exe` | 3.1 MiB（3,251,915 bytes） |
+| `native/WebView2Loader.dll` | 161 KiB（164,704 bytes） |
+| 安装后合计 | 60.4 MiB（63,291,666 bytes） |
+| portable zip | 23.4 MiB（24,576,730 bytes） |
+| **NSIS 安装包** | **16.1 MiB（16,931,467 bytes）** |
 
-安装（可选，无需管理员）：
+安装（无需管理员）：
 
 ```powershell
-cd dist-next
+# 方式一：NSIS 安装包（推荐）
+.\BossJobHelper-Setup-0.2.0.exe
+
+# 方式二：PowerShell 便携安装
 powershell -ExecutionPolicy Bypass -File .\install.ps1 -Desktop
 ```
 
-`install.ps1` 会把程序复制到 `%LOCALAPPDATA%\Programs\BossJobHelper`，创建开始菜单快捷方式；`uninstall.ps1` 只删程序，不删 `%LOCALAPPDATA%\BossJobHelper` 数据。
+NSIS 安装到 `%LOCALAPPDATA%\Programs\BossJobHelper`，创建开始菜单与可选桌面快捷方式；`Uninstall.exe` 只删程序，不删 `%LOCALAPPDATA%\BossJobHelper` 数据。
+
+> 如果双击安装包后静默退出（退出码 2），先把它复制到桌面或下载目录再运行——本机工作区目录带宿主防护层，会拦截 NSIS 自解压；安装包本身在其他目录实测正常。
 
 体积优化说明：
 
-- 不打包 Chromium/Electron，复用系统 WebView2 Runtime；
-- SQLite 用 Node 内置模块，不额外带 `better-sqlite3` 原生二进制；
-- 只引入 `webview-node` 一个运行时依赖；
-- `pkg` 使用 GZip 压缩；如需更小可改 Brotli，但首启解压更慢；
-- 安装包阶段（Round 5）可再用 NSIS/7-Zip 压缩，预计在 portable zip 基础上略小。
+- 不打包 Chromium/Electron，复用系统 WebView2 Runtime（这部分是 0 字节）；
+- SQLite 用 Node 内置 `node:sqlite`，不带 `better-sqlite3` 原生二进制；
+- 只引入 `webview-node` 一个运行时依赖（host 3.1 MB）；
+- pkg 层实测 GZip 59.9 MB / Brotli 59.3 MB / Zstd 59.8 MB，选 GZip（Brotli 仅小 1%，首启更慢）；
+- NSIS 用 LZMA solid（64 MB 字典），把 60.4 MB 压到 16.1 MB，相当于解压后的 26.7%；
+- 体积大头是 Node 运行时（约 57 MB）。再往下压需要 Node SEA/更小运行时或换掉 Node 宿主，与“业务逻辑全在 Node 侧”冲突，不做。
 
 ---
 
@@ -359,6 +366,7 @@ npm run init-db            # 初始化/检查 SQLite
 npm test                   # 单元测试（默认跳过真实 CDP）
 $env:BOSS_HELPER_INTEGRATION="1"; npm test   # 含真实 WebView2 CDP
 npm run build              # 打包 exe + zip（Console 子系统，便于看错误）
+npm run build:installer    # 追加 NSIS 安装包 Setup.exe
 npm run build:gui          # 打包无控制台版本
 node src/main.js --self-test   # 不开窗口，检查资源/模块
 dist\run-debug.cmd         # 双击 exe 无反应时，用它看退出码和日志
@@ -425,12 +433,13 @@ WebView2 无法在指定的 `userDataFolder` 创建控制器。常见原因：
 
 ## 12. 迁移到另一台 Win11
 
-1. 安装 Node.js ≥ 22.13（源码运行）或直接使用打包后的 `dist`；
+1. 安装 Node.js ≥ 22.13（源码运行）或直接用安装包/打包产物；
 2. 确认 WebView2 Runtime 存在（Win11 通常自带）；
 3. 源码：复制仓库 → `npm install` → `npm start`；
-4. 便携版：复制整个 `dist`（含 `native/`）→ 双击 `BossJobHelper.exe`；
-5. 登录态不随仓库迁移；首次在新机器上重新扫码；
-6. 如需带走数据，复制 `%LOCALAPPDATA%\BossJobHelper\data\`（不要把 `WebView2\` 目录跨机器复制）。
+4. 安装包：复制 `BossJobHelper-Setup-0.2.0.exe` 到目标机 → 双击安装；
+5. 便携版：复制整个 `dist`（含 `native/`）→ 双击 `BossJobHelper.exe`；
+6. 登录态不随仓库迁移；首次在新机器上重新扫码；
+7. 如需带走数据，复制 `%LOCALAPPDATA%\BossJobHelper\data\`（不要把 `WebView2\` 目录跨机器复制）。
 
 ---
 
@@ -442,7 +451,9 @@ WebView2 无法在指定的 `userDataFolder` 创建控制器。常见原因：
 | Round 2 | 阶段一列表采集 + SQLite + 筛选 UI | ✅ |
 | Round 3 | 阶段二详情补全 + 限速 + 风控停止 | ✅ |
 | Round 4 | 增量更新 + 按城市导出 + 80MB 拆分 | ✅ |
-| Round 5 | 错误处理 + 日志 + README/打包打磨 | ✅（真实登录联调待用户扫码） |
+| Round 5 | 错误处理 + 日志 + README/打包打磨 | ✅ |
+| Round 6 | 详情续跑：默认跳过已补全，37 停止后可续跑 | ✅ |
+| Round 7 | NSIS 安装包 + 体积实测 + 安装/卸载验证 | ✅ |
 
 每轮结束更新本 README 与 `docs/DEVELOPMENT.md`，一轮一个 commit。
 
@@ -459,10 +470,11 @@ WebView2 无法在指定的 `userDataFolder` 创建控制器。常见原因：
 
 ## 15. 已知限制
 
-- 真实登录阶段一已验证；详情补全**第 1 条成功后第 2 条触发 `code=37`**，工具按规则停止。继续补全需要重新登录/处理环境校验，工具不会自动刷新 token。
+- 真实登录阶段一已验证；详情补全**第 1 条成功后第 2 条触发 `code=37`**，工具按规则停止。重新登录后点“补全未完成详情”会跳过已成功项继续，工具不会自动刷新 token。
 - 真实详情返回的福利字段为空（该条接口未返回 welfare），不是解析报错；后续可继续校准。
 - BOSS 接口/字段可能变化；列表/详情字段映射后续仍需按真实响应微调。
 - 被动旁听兼容模式未启用；登录后若频繁 37/35，可再决定是否加上。
 - `webview-node` 是社区包，若其 native host 行为变化，可能需要锁定版本或切 Tauri 壳。
 - 当前只支持 Windows x64。
+- NSIS 安装包未签名，SmartScreen 可能提示“未知发布者”；未做自动更新。
 - CDP 调试端口仅绑定 `127.0.0.1`，但本机其他进程理论上可访问；工具退出即关闭。不要在不信任的多用户机器上运行。

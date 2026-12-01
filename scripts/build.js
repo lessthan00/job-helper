@@ -18,6 +18,8 @@ const hostSrc = path.join(root, 'node_modules', 'webview-node', 'bin', 'webview2
 const dllSrc = path.join(root, 'node_modules', 'webview-node', 'bin', 'WebView2Loader.dll');
 const dirOnly = process.argv.includes('--dir-only');
 const noCompress = process.argv.includes('--no-compress');
+const wantNsis = process.argv.includes('--nsis');
+const appVersion = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
 // 默认保留 Console 子系统：双击时如果启动失败，用户能看到错误。
 // 需要“无黑色控制台”时显式加 --gui；这会把 PE 子系统改成 Windows GUI。
 const guiSubsystem = process.argv.includes('--gui');
@@ -122,6 +124,45 @@ function makeZip() {
   return zipPath;
 }
 
+/**
+ * 查找 makensis：优先环境变量，其次 NSIS 默认安装位置。
+ * 允许用户只构建便携版；显式 --nsis 时才要求存在。
+ */
+function findMakensis() {
+  const candidates = [
+    process.env.MAKENSIS,
+    'C:\\Program Files (x86)\\NSIS\\makensis.exe',
+    'C:\\Program Files\\NSIS\\makensis.exe',
+  ].filter(Boolean);
+  for (const candidate of candidates) {
+    try {
+      if (fs.statSync(candidate).isFile()) return candidate;
+    } catch { /* ignore */ }
+  }
+  return null;
+}
+
+function makeNsis() {
+  const makensis = findMakensis();
+  if (!makensis) {
+    if (wantNsis) fail('找不到 makensis.exe；安装 NSIS 3.x 或设置 MAKENSIS 环境变量');
+    process.stdout.write('提示：未找到 NSIS，跳过安装包（可 npm run build:installer）\n');
+    return null;
+  }
+  const outPath = path.join(dist, `BossJobHelper-Setup-${appVersion}.exe`);
+  try { fs.unlinkSync(outPath); } catch { /* ignore */ }
+  // SRCDIR 让 nsi 直接引用已构建的 dist，避免重复复制 60MB。
+  run(makensis, [
+    '-INPUTCHARSET', 'UTF8',
+    `-DAPP_VERSION=${appVersion}`,
+    `-DSRCDIR=${dist}`,
+    `-DOUTFILE=${outPath}`,
+    path.join(root, 'installer', 'installer.nsi'),
+  ]);
+  if (!fs.existsSync(outPath)) fail('NSIS 未生成安装包');
+  return outPath;
+}
+
 function main() {
   fs.mkdirSync(dist, { recursive: true });
   try { fs.unlinkSync(path.join(dist, 'README.md')); } catch { /* ignore */ }
@@ -175,10 +216,13 @@ function main() {
   }
 
   const zipPath = makeZip();
+  const installerPath = makeNsis();
   const exeSize = fs.statSync(exePath).size;
   const hostSize = fs.statSync(path.join(nativeDir, 'webview2-host.exe')).size;
   const dllSize = fs.statSync(path.join(nativeDir, 'WebView2Loader.dll')).size;
   const zipSize = zipPath && fs.existsSync(zipPath) ? fs.statSync(zipPath).size : null;
+  const installerSize =
+    installerPath && fs.existsSync(installerPath) ? fs.statSync(installerPath).size : null;
 
   process.stdout.write('\n构建完成\n');
   process.stdout.write('='.repeat(56) + '\n');
@@ -187,6 +231,9 @@ function main() {
   process.stdout.write(`native/loader.dll : ${formatBytes(dllSize)}\n`);
   process.stdout.write(`解压后合计        : ${formatBytes(exeSize + hostSize + dllSize)}\n`);
   if (zipSize) process.stdout.write(`portable zip      : ${formatBytes(zipSize)} (${zipSize} bytes)\n`);
+  if (installerSize) {
+    process.stdout.write(`安装包 Setup.exe  : ${formatBytes(installerSize)} (${installerSize} bytes)\n`);
+  }
   process.stdout.write(`输出目录          : ${dist}\n`);
 }
 

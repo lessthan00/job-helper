@@ -390,3 +390,28 @@ tests 30 / pass 29 / fail 0 / skipped 1（真实 CDP 默认跳过，测试数含
 - 真实登录下“37 → 重登 → 续跑”完整链路待用户复验。
 
 ---
+
+---
+
+## Round 7 · NSIS 安装包（2026-12-01）
+
+### 实现
+
+- `installer/installer.nsi`：按用户安装到 `%LOCALAPPDATA%\Programs\BossJobHelper`，无需管理员；
+- LZMA solid 64 MB 字典；开始菜单 + 可选桌面快捷方式；HKCU 卸载项；
+- `scripts/build.js --nsis` / `npm run build:installer`，自动查找 `makensis.exe` 并打印体积；
+- 卸载先 `SetOutPath $TEMP` 再删目录，避免 cwd 占用导致残留；
+- 卸载保留 `%LOCALAPPDATA%\BossJobHelper` 数据。
+
+### 实测
+
+- 安装包 **16,931,467 bytes（16.1 MiB）**，为解压后 60.4 MiB 的 26.7%；
+- `/S` 静默安装、安装后 `--self-test`、`/S` 静默卸载均退出码 0；
+- 卸载后程序目录完全移除，`data/boss_jobs.db` 保留；
+- 压缩对比：GZip 59,875,047 / Brotli 59,253,175 / Zstd 59,773,329，选 GZip。
+
+### 已知 / 踩坑
+
+- NSIS 3.12 的 `MUI_FINISHPAGE_RUN`/`SHOWREADME` 会让静默安装返回 2，已移除；
+- 在工作区目录内直接运行 Setup.exe 会返回 2（宿主防护），复制到桌面/下载目录正常；
+- 未签名，SmartScreen 可能提示；未做自动更新。
