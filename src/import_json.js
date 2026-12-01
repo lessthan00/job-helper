@@ -20,20 +20,27 @@ function normalizeTime(value, fallback) {
   return Number.isNaN(date.getTime()) ? fallback : isoWithOffset(date);
 }
 
+function readJobsFromText(text, label) {
+  if (Buffer.byteLength(text, 'utf8') > MAX_FILE_BYTES) {
+    throw new AppError('IMPORT_TOO_LARGE', `内容超过 256MB：${label}`);
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new AppError('IMPORT_BAD_JSON', `不是合法 JSON：${label}`);
+  }
+  if (Array.isArray(parsed)) return parsed;
+  if (parsed && Array.isArray(parsed.jobs)) return parsed.jobs;
+  throw new AppError('IMPORT_BAD_SCHEMA', `缺少 jobs 数组：${label}`);
+}
+
 function readJobsFromFile(filePath) {
   const stat = fs.statSync(filePath);
   if (stat.size > MAX_FILE_BYTES) {
     throw new AppError('IMPORT_TOO_LARGE', `文件超过 256MB：${path.basename(filePath)}`);
   }
-  let parsed;
-  try {
-    parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-  } catch (error) {
-    throw new AppError('IMPORT_BAD_JSON', `不是合法 JSON：${path.basename(filePath)}`);
-  }
-  if (Array.isArray(parsed)) return parsed;
-  if (parsed && Array.isArray(parsed.jobs)) return parsed.jobs;
-  throw new AppError('IMPORT_BAD_SCHEMA', `缺少 jobs 数组：${path.basename(filePath)}`);
+  return readJobsFromText(fs.readFileSync(filePath, 'utf8'), path.basename(filePath));
 }
 
 /**
@@ -95,14 +102,18 @@ function importJobsFromFiles({ db, files, logger }) {
     perFile: [],
   };
 
-  for (const file of list) {
-    const filePath = path.resolve(String(file));
-    const fileStat = { file: path.basename(filePath), total: 0, inserted: 0, updated: 0, skipped: 0 };
+  for (const entry of list) {
+    // 支持两种来源：本地路径（CLI）或浏览器读出的 { name, text }。
+    const isContent = entry && typeof entry === 'object' && typeof entry.text === 'string';
+    const label = isContent
+      ? String(entry.name || '导入.json')
+      : path.basename(path.resolve(String(entry)));
+    const fileStat = { file: label, total: 0, inserted: 0, updated: 0, skipped: 0 };
     let jobs;
     try {
-      jobs = readJobsFromFile(filePath);
+      jobs = isContent ? readJobsFromText(entry.text, label) : readJobsFromFile(path.resolve(String(entry)));
     } catch (error) {
-      stats.errors.push({ file: path.basename(filePath), message: error.message });
+      stats.errors.push({ file: label, message: error.message });
       continue;
     }
 
@@ -169,8 +180,8 @@ function importJobsFromFiles({ db, files, logger }) {
       database.exec('COMMIT');
     } catch (error) {
       database.exec('ROLLBACK');
-      stats.errors.push({ file: path.basename(filePath), message: error.message });
-      logger?.warn('导入文件失败', { file: filePath, error });
+      stats.errors.push({ file: label, message: error.message });
+      logger?.warn('导入文件失败', { file: label, error });
     }
     stats.perFile.push(fileStat);
   }

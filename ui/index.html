@@ -20,7 +20,7 @@
         </div>
         <div class="topbar-right">
           <span class="pill pill-local"><span class="dot"></span> 本地 WebView2</span>
-          <span class="pill pill-version" id="app-version">v0.5.5</span>
+          <span class="pill pill-version" id="app-version">v0.5.6</span>
         </div>
       </header>
 
@@ -153,6 +153,7 @@
               <div class="export-result" id="export-result"></div>
 
               <div class="import-row">
+                <input type="file" id="import-file-input" accept=".json,application/json" multiple class="hidden" />
                 <button type="button" class="btn btn-primary btn-filter" id="import-json-btn">导入对方分享的 JSON</button>
                 <span class="form-note">支持多选文件；重复职位只更新，不会重复入库。</span>
               </div>

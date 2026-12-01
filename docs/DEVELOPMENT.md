@@ -542,3 +542,13 @@ tests 30 / pass 29 / fail 0 / skipped 1（真实 CDP 默认跳过，测试数含
 - 37 后探测使用 query.city，省份条件传入“四川省”导致 CITY_NOT_FOUND、永不恢复；
 - 改为省份取首个城市、城市用城市名、否则北京；
 - 新增测试；版本 0.5.5，安装包 16,984,891 bytes。
+
+---
+
+## Round 16 · UI 导入修复（2026-12-01）
+
+- 原生 dialog.selectFile 在 webview-node host 中不存在，改为浏览器 file input + 内容上传；
+- 恢复误删的 Application.importJobs，import 路由体上限 300MB；
+- 导入解析支持路径/文本两种来源；
+- CDP 挂载真实文件实测：读取 855、新增 21、更新 834、详情 643；
+- 版本 0.5.6，安装包 16,984,570 bytes。

@@ -136,7 +136,6 @@ class Application {
         getJobDetail: (jobId) => this.getJobDetail(jobId),
         chooseExportDir: () => this.chooseExportDir(),
         exportJobs: (body) => this.exportJobs(body),
-        chooseImportFiles: () => this.chooseImportFiles(),
         importJobs: (body) => this.importJobs(body),
         openExportDir: (body) => this.openExportDir(body),
         openDataDir: () => this.openDataDir(),
@@ -488,7 +487,8 @@ class Application {
     );
   }
 
-  _safeFileSize(filePath) {    try {
+  _safeFileSize(filePath) {
+    try {
       return require('node:fs').statSync(filePath).size;
     } catch {
       return 0;
@@ -554,6 +554,23 @@ class Application {
       outputDir: result.outputDir,
     });
     return result;
+  }
+
+  importJobs(body = {}) {
+    const files = Array.isArray(body.files) ? body.files : [];
+    if (files.length === 0) {
+      throw new AppError('IMPORT_EMPTY', '没有选择要导入的 JSON 文件');
+    }
+    const stats = importJobsFromFiles({ db: this.db, files, logger: this.logger });
+    this.logger.info('导入 JSON', {
+      files: stats.files,
+      total: stats.total,
+      inserted: stats.inserted,
+      updated: stats.updated,
+      details: stats.details,
+      errors: stats.errors.length,
+    });
+    return stats;
   }
 
   openExportDir(body = {}) {

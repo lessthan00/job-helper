@@ -66,8 +66,8 @@ function readBody(req, limit = 64 * 1024) {
   });
 }
 
-async function readJson(req) {
-  const raw = await readBody(req);
+async function readJson(req, limit = 64 * 1024) {
+  const raw = await readBody(req, limit);
   if (!raw.trim()) return {};
   try {
     const parsed = JSON.parse(raw);
@@ -245,14 +245,8 @@ function createUiServer({ uiDir, token, handlers, logger }) {
         return;
       }
 
-      if (req.method === 'POST' && pathname === '/api/import/choose') {
-        const data = await handlers.chooseImportFiles();
-        sendJson(res, 200, { ok: true, data });
-        return;
-      }
-
       if (req.method === 'POST' && pathname === '/api/import') {
-        const body = await readJson(req);
+        const body = await readJson(req, 300 * 1024 * 1024);
         const data = await handlers.importJobs(body);
         sendJson(res, 200, { ok: true, data });
         return;

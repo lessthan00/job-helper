@@ -860,17 +860,37 @@
     }
   }
 
+  function pickImportFiles() {
+    return new Promise((resolve) => {
+      const input = $('import-file-input');
+      input.value = '';
+      const onChange = () => {
+        input.removeEventListener('change', onChange);
+        resolve(Array.from(input.files || []));
+      };
+      input.addEventListener('change', onChange);
+      input.click();
+    });
+  }
+
   async function importJson() {
     const button = $('import-json-btn');
     button.disabled = true;
     button.classList.add('is-loading');
     try {
-      const picked = await api('/api/import/choose', { method: 'POST', body: {} });
-      if (!picked.files || picked.files.length === 0) {
+      const files = await pickImportFiles();
+      if (files.length === 0) {
         showToast('没有选择文件');
         return;
       }
-      const stats = await api('/api/import', { method: 'POST', body: { files: picked.files } });
+      const payload = [];
+      for (const file of files) {
+        if (file.size > 200 * 1024 * 1024) {
+          throw new Error(`文件超过 200MB：${file.name}`);
+        }
+        payload.push({ name: file.name, text: await file.text() });
+      }
+      const stats = await api('/api/import', { method: 'POST', body: { files: payload } });
       renderImportResult(stats);
       showToast(`导入完成：新增 ${stats.inserted}，更新 ${stats.updated}`);
       await refreshStatus({ quiet: true });
