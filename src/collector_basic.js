@@ -200,6 +200,12 @@ class BasicCollector {
             timeoutMs: this.config.cdp.requestTimeoutMs,
           });
         } catch (error) {
+          if (error.code === 'RATE_BLOCKED' || error.code === 'RATE_BUDGET') {
+            return this._finish(run, 'cooldown', error.message, onProgress, {
+              retryAt: error.details?.retryAt || null,
+              code: error.details?.code || null,
+            });
+          }
           if (error instanceof BossPageNotReadyError) {
             return this._finish(run, 'page_not_ready', error.message, onProgress);
           }

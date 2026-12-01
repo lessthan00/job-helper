@@ -20,18 +20,18 @@
         </div>
         <div class="topbar-right">
           <span class="pill pill-local"><span class="dot"></span> 本地 WebView2</span>
-          <span class="pill pill-version" id="app-version">v0.2.0</span>
+          <span class="pill pill-version" id="app-version">v0.3.0</span>
         </div>
       </header>
 
       <main class="layout">
         <section class="main-col">
           <section class="hero">
-            <div class="hero-kicker">ROUND 02 / COLLECT</div>
+            <div class="hero-kicker">ROUND 08 / AUTOPILOT</div>
             <h1>把搜索页，变成可筛选的本地清单。</h1>
             <p class="hero-copy">
-              阶段一只采集列表基本信息：职位、公司、薪资、城市、经验、学历。先写入本地 SQLite，
-              再由你筛选勾选；详情补全、打招呼、投递都不会自动发生。
+              开启“持续采集”后，工具按低频率自动更新列表和详情，打开就能查询本地 SQLite；
+              遇到登录/验证会暂停并弹出 BOSS 窗口，不会自动绕过，也不会自动打招呼或投递。
             </p>
             <div class="step-row" aria-label="采集步骤">
               <span class="step-chip step-1">01 扫码登录</span>
@@ -39,6 +39,17 @@
               <span class="step-chip step-3">03 本地筛选</span>
             </div>
           </section>
+
+          <div class="gate-banner hidden" id="gate-banner" role="alert">
+            <div class="gate-copy">
+              <strong id="gate-title">已暂停所有请求</strong>
+              <p id="gate-text"></p>
+            </div>
+            <div class="gate-actions">
+              <button type="button" class="btn btn-primary" id="gate-open-boss">打开 BOSS 窗口</button>
+              <button type="button" class="btn btn-ghost" id="gate-reset">我已验证，继续</button>
+            </div>
+          </div>
 
           <div class="tabbar" role="tablist" aria-label="工作区">
             <button
@@ -60,11 +71,76 @@
           </div>
 
           <div id="panel-collect" class="tab-panel" role="tabpanel">
+            <section class="card autopilot-card">
+              <div class="card-head">
+                <div>
+                  <h2>持续采集（自动更新）</h2>
+                  <p class="card-sub" id="autopilot-sub">
+                    开启后按低频率自动更新列表和详情，打开工具就能查询；遇到验证会弹出 BOSS 窗口。
+                  </p>
+                </div>
+                <label class="switch">
+                  <input type="checkbox" id="autopilot-toggle" />
+                  <span>自动采集</span>
+                </label>
+              </div>
+
+              <div class="autopilot-status">
+                <span class="state-badge state-unknown" id="autopilot-badge">未开启</span>
+                <span class="autopilot-message" id="autopilot-message">打开开关后开始巡检</span>
+              </div>
+
+              <div class="autopilot-toolbar">
+                <label class="field field-inline">
+                  <span class="field-label">巡检间隔</span>
+                  <select id="autopilot-interval">
+                    <option value="30">30 分钟</option>
+                    <option value="60" selected>60 分钟</option>
+                    <option value="120">2 小时</option>
+                    <option value="240">4 小时</option>
+                  </select>
+                </label>
+                <button type="button" class="btn btn-ghost" id="autopilot-run">立即巡检</button>
+                <label class="switch switch-inline">
+                  <input type="checkbox" id="autostart-toggle" />
+                  <span>开机自动启动</span>
+                </label>
+              </div>
+
+              <div class="autopilot-queries" id="autopilot-queries"></div>
+
+              <form id="autopilot-add-form" class="query-form" autocomplete="off">
+                <label class="field field-inline">
+                  <span class="field-label">城市</span>
+                  <input id="autopilot-city" type="text" maxlength="30" placeholder="如 成都" required />
+                </label>
+                <label class="field field-grow">
+                  <span class="field-label">关键词</span>
+                  <input id="autopilot-keyword" type="text" maxlength="100" placeholder="可空" />
+                </label>
+                <label class="field field-pages">
+                  <span class="field-label">页数</span>
+                  <select id="autopilot-pages">
+                    <option value="3">3 页</option>
+                    <option value="5" selected>5 页</option>
+                    <option value="10">10 页</option>
+                    <option value="20">20 页</option>
+                  </select>
+                </label>
+                <button type="submit" class="btn btn-primary">加入自动采集</button>
+              </form>
+
+              <p class="form-note">
+                所有请求串行并限速：列表 2.8–4.8 秒/次，详情 3.2–6.2 秒/条，另有每小时/每天预算。
+                code=37/35 会自动冷却并弹出 BOSS 窗口，登录或验证后会自动继续。
+              </p>
+            </section>
+
             <section class="card collect-card">
               <div class="card-head">
                 <div>
                   <h2>开始一次列表采集</h2>
-                  <p class="card-sub">城市必填；关键词可选。每次最多 3 页，页间固定等待 ≥ 2 秒。</p>
+                  <p class="card-sub">城市必填；关键词可选。页数上限 20，页间等待由限速闸门控制。</p>
                 </div>
                 <span class="tag">SQLite 本地写入</span>
               </div>
@@ -100,8 +176,10 @@
                   <span class="field-label">页数</span>
                   <select id="collect-pages" name="pages">
                     <option value="1">1 页</option>
-                    <option value="2">2 页</option>
-                    <option value="3" selected>3 页</option>
+                    <option value="3">3 页</option>
+                    <option value="5" selected>5 页</option>
+                    <option value="10">10 页</option>
+                    <option value="20">20 页</option>
                   </select>
                 </label>
 

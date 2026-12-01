@@ -41,7 +41,7 @@ test('SQLite migration：v1 旧库自动补 job_recruiter 并升到 v2', () => {
     schemaPath: path.join(__dirname, '..', 'schema', 'init.sql'),
   });
   try {
-    assert.equal(db.schemaVersion, '2');
+    assert.equal(db.schemaVersion, '3');
     assert.equal(db.stats().jobsBasic, 1);
     assert.doesNotThrow(() => db.db.prepare('SELECT * FROM job_recruiter').all());
   } finally {
@@ -57,7 +57,7 @@ test('SQLite schema：建表、插入、去重与统计', () => {
   const db = openDatabase({ dbPath, schemaPath });
 
   try {
-    assert.deepEqual(db.stats(), { jobsBasic: 0, jobsDetail: 0, schemaVersion: '2' });
+    assert.deepEqual(db.stats(), { jobsBasic: 0, jobsDetail: 0, schemaVersion: '3' });
 
     const insert = db.db.prepare(`
       INSERT INTO jobs_basic (
@@ -85,7 +85,7 @@ test('SQLite schema：建表、插入、去重与统计', () => {
     ).run('job-1', 'JD 正文', '五险一金', '100-499人', '今日活跃', '2026-11-30T11:00:00+08:00');
     db.db.prepare('UPDATE jobs_basic SET detail_fetched = 1 WHERE job_id = ?').run('job-1');
 
-    assert.deepEqual(db.stats(), { jobsBasic: 1, jobsDetail: 1, schemaVersion: '2' });
+    assert.deepEqual(db.stats(), { jobsBasic: 1, jobsDetail: 1, schemaVersion: '3' });
 
     const row = db.db.prepare('SELECT job_name, detail_fetched FROM jobs_basic WHERE job_id = ?').get('job-1');
     assert.equal(row.job_name, 'Python 后端');

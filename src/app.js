@@ -13,6 +13,10 @@ const { detectWebView2Runtime, formatBytes } = require('./runtime_check');
 const { paths, ensureRuntimeDirs } = require('./paths');
 const { AppError } = require('./errors');
 const { releaseSingleInstance } = require('./single_instance');
+const { RequestGate } = require('./request_gate');
+const { WatchStore } = require('./watch_store');
+const { AutoPilot } = require('./autopilot');
+const { getAutostart, setAutostart } = require('./autostart');
 
 function safeTimestamp(date = new Date()) {
   return date
@@ -46,9 +50,35 @@ class Application {
     this.cdp = cdp;
     this.token = token;
     this.instance = instance;
+    // 全局请求闸门：所有 /wapi 请求（体检/列表/详情/自动采集）串行并限速。
+    // 冷却状态持久化到 app_meta，重启后不会因为“忘了 37”立刻重新请求。
+    let initialBlock = null;
+    try {
+      const row = db.db.prepare("SELECT value FROM app_meta WHERE key = 'gate_block'").get();
+      if (row?.value) initialBlock = JSON.parse(row.value);
+    } catch { /* ignore */ }
+    this.gate = new RequestGate({
+      config,
+      logger,
+      initialBlock,
+      onBlocked: (block) => {
+        this._persistGateBlock(block);
+        this._onGateBlocked(block);
+      },
+      onCleared: () => this._clearGateBlock(),
+    });
+    cdp.gate = this.gate;
     this.session = new BossSession({ cdp, config, logger });
     this.collector = new BasicCollector({ cdp, config, db, logger });
     this.detailCollector = new DetailCollector({ cdp, config, db, logger });
+    this.watchStore = new WatchStore({ db });
+    this.autopilot = new AutoPilot({
+      app: this,
+      config,
+      db,
+      logger,
+      store: this.watchStore,
+    });
     this.collection = null;
     this.detail = null;
     this.lastExport = null;
@@ -57,6 +87,7 @@ class Application {
     this.ui = null;
     this.startedAt = new Date().toISOString();
     this.shuttingDown = false;
+    this.autostart = getAutostart();
     this._cdpTimer = null;
     this._cdpRefreshing = false;
     this._cdpVersion = null;
@@ -90,6 +121,15 @@ class Application {
         status: () => this.getStatus(),
         openBossWindow: () => this.openBossWindow(),
         checkSession: (body) => this.checkSession(body),
+        resetGate: () => this.resetGate(),
+        autopilotEnable: (body) => this.autopilot.setEnabled(body?.enabled),
+        autopilotInterval: (body) => this.autopilot.setIntervalMinutes(body?.minutes),
+        autopilotAddQuery: (body) => this.autopilot.addQuery(body || {}),
+        autopilotRemoveQuery: (body) => this.autopilot.removeQuery(body?.id),
+        autopilotRunNow: () => this.autopilot.runNow(),
+        autopilotResume: () => this.autopilot.resume(),
+        autostartGet: () => this.autostart,
+        autostartSet: (body) => this.setAutostart(body?.enabled),
         startCollection: (body) => this.startCollection(body),
         cancelCollection: () => this.cancelCollection(),
         startDetail: (body) => this.startDetail(body),
@@ -109,6 +149,7 @@ class Application {
     this.logger.info('控制台窗口已就绪', { url: `http://127.0.0.1:${this.ui.port}/` });
 
     this._startCdpMonitor();
+    this.autopilot.start();
 
     if (this.config.app.openBossOnStart || this.config.app.autoOpenBossWindow) {
       try {
@@ -276,6 +317,9 @@ class Application {
         platform: `${process.platform}-${process.arch}`,
       },
       cdp: this._cdpState,
+      gate: this.gate.snapshot(),
+      autopilot: this.autopilot.snapshot(),
+      autostart: this.autostart,
       collection: this.collection,
       detail: this.detail,
       export: this.lastExport,
@@ -326,8 +370,87 @@ class Application {
     };
   }
 
-  _safeFileSize(filePath) {
+  _persistGateBlock(block) {
     try {
+      this.db.db
+        .prepare(
+          "INSERT INTO app_meta(key, value) VALUES ('gate_block', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        )
+        .run(JSON.stringify(block));
+    } catch (error) {
+      this.logger.warn('保存冷却状态失败', { error });
+    }
+  }
+
+  _clearGateBlock() {
+    try {
+      this.db.db.prepare("DELETE FROM app_meta WHERE key = 'gate_block'").run();
+    } catch { /* ignore */ }
+  }
+
+  _onGateBlocked(block) {
+    this.logger.warn('请求闸门触发冷却，已暂停所有采集', {
+      reason: block.reason,
+      code: block.code,
+      until: new Date(block.until).toISOString(),
+    });
+    this.focusBossWindow();
+  }
+
+  focusBossWindow() {
+    const win = this.bossWindow;
+    if (!win || win.isDestroyed()) {
+      this.openBossWindow({ reason: 'gate' }).catch((error) => {
+        this.logger.warn('打开 BOSS 窗口失败', { error });
+      });
+      return false;
+    }
+    try {
+      if (win.isMinimized()) win.restore();
+      win.show();
+      win.focus();
+      win.flash();
+      return true;
+    } catch (error) {
+      this.logger.warn('聚焦 BOSS 窗口失败', { error });
+      return false;
+    }
+  }
+
+  setAutostart(enabled) {
+    this.autostart = setAutostart(Boolean(enabled));
+    this.logger.info('开机自启动设置', this.autostart);
+    return this.autostart;
+  }
+
+  minimizeWindows() {
+    try {
+      if (this.controlWindow && !this.controlWindow.isDestroyed()) this.controlWindow.minimize();
+    } catch { /* ignore */ }
+    try {
+      if (this.bossWindow && !this.bossWindow.isDestroyed()) this.bossWindow.minimize();
+    } catch { /* ignore */ }
+  }
+
+  resetGate() {
+    this.gate.clearBlock({ resetRisk: true });
+    this._clearGateBlock();
+    this.logger.info('用户确认已重新登录/完成验证，解除请求冷却');
+    return this.gate.snapshot();
+  }
+
+  _assertGateOpen() {
+    if (!this.gate.blocked) return;
+    const retryAt = this.gate.snapshot().block?.until;
+    throw new AppError(
+      'RATE_BLOCKED',
+      `${this.gate.snapshot().block?.message || '请求已暂停'}。` +
+        '请在 BOSS 窗口重新登录/完成验证后，点“我已验证，继续”。',
+      { retryAt },
+    );
+  }
+
+  _safeFileSize(filePath) {    try {
       return require('node:fs').statSync(filePath).size;
     } catch {
       return 0;
@@ -362,6 +485,10 @@ class Application {
   }
 
   async startCollection(body = {}) {
+    this._assertGateOpen();
+    if (this.autopilot?.isRunningTask()) {
+      throw new AppError('AUTOPILOT_BUSY', '自动采集正在运行，请稍候或先在“持续采集”里暂停');
+    }
     if (
       this.collection &&
       ['starting', 'running', 'waiting', 'cancelling'].includes(this.collection.state)
@@ -439,6 +566,11 @@ class Application {
     return this.collection;
   }
 
+  isManualBusy() {
+    const active = (run) => Boolean(run && ['starting', 'running', 'waiting', 'cancelling'].includes(run.state));
+    return active(this.collection) || active(this.detail);
+  }
+
   _syncLoginFromCollection(collection) {
     if (!collection || !collection.finishedAt) return;
     if (
@@ -469,6 +601,10 @@ class Application {
   }
 
   async startDetail(body = {}) {
+    this._assertGateOpen();
+    if (this.autopilot?.isRunningTask()) {
+      throw new AppError('AUTOPILOT_BUSY', '自动采集正在运行，请稍候或先在“持续采集”里暂停');
+    }
     if (
       this.detail &&
       ['starting', 'running', 'waiting', 'cancelling'].includes(this.detail.state)
@@ -646,6 +782,7 @@ class Application {
     this.logger.info('应用开始退出', { reason });
 
     if (this._cdpTimer) clearInterval(this._cdpTimer);
+    try { this.autopilot?.stop(); } catch { /* ignore */ }
     try { this.collector.cancel(); } catch { /* ignore */ }
     try { this.detailCollector.cancel(); } catch { /* ignore */ }
     try { await this.cdp.close(); } catch { /* ignore */ }

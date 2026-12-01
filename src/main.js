@@ -56,11 +56,12 @@ function writeConsole(stream, text) {
 }
 
 function printHelp() {
-  process.stdout.write(`${APP_TITLE} v0.2.0\n\n`);
+  process.stdout.write(`${APP_TITLE} v0.3.0\n\n`);
   process.stdout.write('用法：\n');
   process.stdout.write('  npm start                 启动控制台与 BOSS 登录窗口\n');
   process.stdout.write('  npm run doctor           环境体检（WebView2 / Node / 目录 / 端口）\n');
   process.stdout.write('  node src/main.js --self-test   不打开窗口，检查模块与资源\n');
+  process.stdout.write('  node src/main.js --autostart   开机自启模式（窗口最小化到任务栏）\n');
   process.stdout.write('  npm test                  运行单元测试\n\n');
   process.stdout.write('合规：只读采集，不自动打招呼/投递，不绕过验证码，不自动刷新 token。\n');
 }
@@ -72,6 +73,7 @@ function parseArgs(argv) {
     selfTest: argv.includes('--self-test'),
     noBoss: argv.includes('--no-boss'),
     allowMultiple: argv.includes('--allow-multiple'),
+    autostart: argv.includes('--autostart'),
   };
 }
 
@@ -188,7 +190,7 @@ async function main() {
     return 0;
   }
   if (args.version) {
-    writeConsole(process.stdout, '0.2.0\n');
+    writeConsole(process.stdout, '0.3.0\n');
     return 0;
   }
   if (args.selfTest) {
@@ -307,6 +309,10 @@ async function main() {
     bootLog('starting application');
     const started = await application.start();
     bootLog('application started', { uiPort: started.uiPort });
+    if (args.autostart) {
+      application.minimizeWindows();
+      bootLog('autostart mode: windows minimized');
+    }
     if (instance?.acquired) {
       updateRuntimeFile(paths.runtimePath, {
         port,

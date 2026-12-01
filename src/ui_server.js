@@ -159,6 +159,65 @@ function createUiServer({ uiDir, token, handlers, logger }) {
         return;
       }
 
+      if (req.method === 'POST' && pathname === '/api/gate/reset') {
+        const data = await handlers.resetGate();
+        sendJson(res, 200, { ok: true, data });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/autopilot/enable') {
+        const body = await readJson(req);
+        const data = await handlers.autopilotEnable(body);
+        sendJson(res, 200, { ok: true, data });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/autopilot/interval') {
+        const body = await readJson(req);
+        const data = await handlers.autopilotInterval(body);
+        sendJson(res, 200, { ok: true, data });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/autopilot/queries') {
+        const body = await readJson(req);
+        const data = await handlers.autopilotAddQuery(body);
+        sendJson(res, 200, { ok: true, data });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/autopilot/queries/remove') {
+        const body = await readJson(req);
+        const data = await handlers.autopilotRemoveQuery(body);
+        sendJson(res, 200, { ok: true, data });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/autopilot/run') {
+        const data = await handlers.autopilotRunNow();
+        sendJson(res, 200, { ok: true, data });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/autopilot/resume') {
+        const data = await handlers.autopilotResume();
+        sendJson(res, 200, { ok: true, data });
+        return;
+      }
+
+      if (req.method === 'GET' && pathname === '/api/autostart') {
+        const data = await handlers.autostartGet();
+        sendJson(res, 200, { ok: true, data });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/autostart') {
+        const body = await readJson(req);
+        const data = await handlers.autostartSet(body);
+        sendJson(res, 200, { ok: true, data });
+        return;
+      }
+
       if (req.method === 'POST' && pathname === '/api/collect/start') {
         const body = await readJson(req);
         const data = await handlers.startCollection(body);

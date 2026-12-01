@@ -36,6 +36,7 @@
     'network_error',
     'invalid_response',
     'api_error',
+    'cooldown',
     'error',
   ]);
 
@@ -80,6 +81,7 @@
     network_error: { text: '请求失败', cls: 'bad' },
     invalid_response: { text: '响应异常', cls: 'bad' },
     api_error: { text: '接口报错', cls: 'bad' },
+    cooldown: { text: '限速暂停', cls: 'warn' },
     unknown: { text: '未检测', cls: '' },
   };
 
@@ -174,6 +176,7 @@
     cdp_error: { label: 'CDP 异常', badge: 'state-error' },
     network_error: { label: '请求失败', badge: 'state-error' },
     invalid_response: { label: '响应异常', badge: 'state-error' },
+    cooldown: { label: '限速暂停', badge: 'state-warn' },
     error: { label: '失败', badge: 'state-error' },
   };
 
@@ -194,6 +197,7 @@
     network_error: { label: '请求失败', badge: 'state-error' },
     invalid_response: { label: '响应异常', badge: 'state-error' },
     api_error: { label: '接口报错', badge: 'state-error' },
+    cooldown: { label: '限速暂停', badge: 'state-warn' },
     error: { label: '采集失败', badge: 'state-error' },
   };
 
@@ -375,6 +379,102 @@
     updateSelection();
   }
 
+  function renderGate(gate) {
+    const banner = $('gate-banner');
+    if (!banner) return;
+    const blocked = Boolean(gate && gate.blocked);
+    banner.classList.toggle('hidden', !blocked);
+    if (!blocked) return;
+    const block = gate.block || {};
+    const until = block.until ? new Date(block.until) : null;
+    const mins = until ? Math.max(1, Math.ceil((until.getTime() - Date.now()) / 60000)) : null;
+    $('gate-title').textContent =
+      block.reason === 'risk_control' ? '平台风控：已暂停所有请求' : '请求已暂停';
+    $('gate-text').textContent =
+      `${block.message || '已进入冷却'}${mins ? `（约 ${mins} 分钟后自动恢复）` : ''}。` +
+      '请在 BOSS 窗口重新登录或完成验证，然后点“我已验证，继续”。';
+  }
+
+  async function resetGate() {
+    try {
+      await api('/api/autopilot/resume', { method: 'POST' });
+      showToast('已恢复，自动采集会按限速继续');
+      await refreshStatus({ quiet: true });
+    } catch (error) {
+      try {
+        await api('/api/gate/reset', { method: 'POST' });
+        showToast('已解除冷却');
+        await refreshStatus({ quiet: true });
+      } catch (inner) {
+        showToast(inner.message || '解除冷却失败', true);
+      }
+    }
+  }
+
+  const AUTOPILOT_META = {
+    disabled: { label: '未开启', badge: 'state-unknown' },
+    idle: { label: '待命', badge: 'state-success' },
+    warmup: { label: '预热中', badge: 'state-warn' },
+    list: { label: '更新列表', badge: 'state-warn' },
+    detail: { label: '补全详情', badge: 'state-warn' },
+    waiting: { label: '等待手动任务', badge: 'state-warn' },
+    attention: { label: '需要处理', badge: 'state-error' },
+  };
+
+  function renderAutopilot(ap, autostart) {
+    if (!ap) return;
+    state.autopilot = ap;
+    const toggle = $('autopilot-toggle');
+    if (toggle && document.activeElement !== toggle) toggle.checked = Boolean(ap.enabled);
+    const interval = $('autopilot-interval');
+    if (interval && document.activeElement !== interval) {
+      interval.value = String(ap.intervalMinutes || 60);
+    }
+
+    const meta = AUTOPILOT_META[ap.enabled ? ap.state : 'disabled'] || AUTOPILOT_META.idle;
+    const badge = $('autopilot-badge');
+    badge.textContent = meta.label;
+    badge.className = `state-badge ${meta.badge}`;
+
+    const parts = [ap.message || ''];
+    if (ap.nextRunAt) parts.push(`下次 ${formatTime(ap.nextRunAt)}`);
+    if (Number.isFinite(ap.pendingDetails) && ap.pendingDetails > 0) {
+      parts.push(`待补详情 ${ap.pendingDetails} 条`);
+    }
+    $('autopilot-message').textContent = parts.filter(Boolean).join(' · ');
+
+    const autostartBox = $('autostart-toggle');
+    if (autostartBox && document.activeElement !== autostartBox) {
+      autostartBox.checked = Boolean(autostart?.enabled);
+    }
+
+    const wrap = $('autopilot-queries');
+    wrap.textContent = '';
+    const queries = Array.isArray(ap.queries) ? ap.queries : [];
+    if (queries.length === 0) {
+      const empty = document.createElement('span');
+      empty.className = 'watch-empty';
+      empty.textContent = '还没有监控条件：填城市 + 关键词，点“加入自动采集”。';
+      wrap.appendChild(empty);
+      return;
+    }
+    for (const q of queries) {
+      const chip = document.createElement('span');
+      chip.className = 'watch-chip';
+      const text = document.createElement('span');
+      text.textContent = `${q.city} · ${q.keyword || '不限关键词'} · ${q.pages} 页`;
+      const metaText = document.createElement('small');
+      metaText.textContent = q.lastRunAt ? `上次 ${formatTime(q.lastRunAt)}` : '未跑过';
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.dataset.watchId = String(q.id);
+      remove.title = '移除此条件';
+      remove.textContent = '×';
+      chip.append(text, metaText, remove);
+      wrap.appendChild(chip);
+    }
+  }
+
   function renderStatus(data) {
     state.status = data;
     $('app-version').textContent = `v${data.app.version}`;
@@ -399,6 +499,9 @@
     const login = data.boss?.loginState || { state: 'unknown' };
     const loginMeta = STATUS_TEXT[login.state] || STATUS_TEXT.unknown;
     setStatusValue('status-login', loginMeta.text, loginMeta.cls);
+
+    renderGate(data.gate || { blocked: false });
+    renderAutopilot(data.autopilot, data.autostart);
 
     const c = data.collection || null;
     if (c) {
@@ -1107,6 +1210,86 @@
     });
     $('check-form').addEventListener('submit', runCheck);
     $('open-boss-btn').addEventListener('click', openBoss);
+    $('gate-open-boss').addEventListener('click', openBoss);
+    $('gate-reset').addEventListener('click', resetGate);
+    $('autopilot-toggle').addEventListener('change', async (event) => {
+      try {
+        await api('/api/autopilot/enable', { method: 'POST', body: { enabled: event.target.checked } });
+        showToast(event.target.checked ? '已开启自动采集' : '已暂停自动采集');
+        await refreshStatus({ quiet: true });
+      } catch (error) {
+        showToast(error.message || '切换失败', true);
+        event.target.checked = !event.target.checked;
+      }
+    });
+    $('autopilot-interval').addEventListener('change', async (event) => {
+      try {
+        await api('/api/autopilot/interval', { method: 'POST', body: { minutes: Number(event.target.value) } });
+        showToast('巡检间隔已更新');
+        await refreshStatus({ quiet: true });
+      } catch (error) {
+        showToast(error.message || '更新失败', true);
+      }
+    });
+    $('autopilot-run').addEventListener('click', async () => {
+      try {
+        await api('/api/autopilot/run', { method: 'POST', body: {} });
+        showToast('已安排立即巡检');
+        await refreshStatus({ quiet: true });
+      } catch (error) {
+        showToast(error.message || '触发失败', true);
+      }
+    });
+    $('autopilot-add-form').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const city = $('autopilot-city').value.trim();
+      if (!city) {
+        showToast('请填写城市', true);
+        return;
+      }
+      try {
+        await api('/api/autopilot/queries', {
+          method: 'POST',
+          body: {
+            city,
+            keyword: $('autopilot-keyword').value.trim(),
+            pages: Number($('autopilot-pages').value),
+          },
+        });
+        $('autopilot-keyword').value = '';
+        showToast('已加入自动采集');
+        await refreshStatus({ quiet: true });
+      } catch (error) {
+        showToast(error.message || '添加失败', true);
+      }
+    });
+    $('autopilot-queries').addEventListener('click', async (event) => {
+      const button = event.target.closest('button[data-watch-id]');
+      if (!button) return;
+      try {
+        await api('/api/autopilot/queries/remove', {
+          method: 'POST',
+          body: { id: Number(button.dataset.watchId) },
+        });
+        showToast('已移除');
+        await refreshStatus({ quiet: true });
+      } catch (error) {
+        showToast(error.message || '移除失败', true);
+      }
+    });
+    $('autostart-toggle').addEventListener('change', async (event) => {
+      try {
+        const data = await api('/api/autostart', {
+          method: 'POST',
+          body: { enabled: event.target.checked },
+        });
+        showToast(data.enabled ? '已设置开机自动启动' : '已取消开机自动启动');
+        await refreshStatus({ quiet: true });
+      } catch (error) {
+        showToast(error.message || '设置失败', true);
+        event.target.checked = !event.target.checked;
+      }
+    });
     $('refresh-btn').addEventListener('click', () => refreshStatus());
     $('open-data-btn').addEventListener('click', openDataDir);
     $('quit-btn').addEventListener('click', quit);

@@ -22,6 +22,7 @@ class CdpBridge {
     requestTimeoutMs = 20000,
     maxResponseBytes = 8 * 1024 * 1024,
     logger,
+    gate = null,
   }) {
     this.host = host;
     this.port = port;
@@ -30,6 +31,8 @@ class CdpBridge {
     this.requestTimeoutMs = requestTimeoutMs;
     this.maxResponseBytes = maxResponseBytes;
     this.logger = logger;
+    // 所有 /wapi 请求的唯一闸门；由 Application 注入。为 null 时退回旧行为（测试/诊断）。
+    this.gate = gate;
     this._ws = null;
     this._targetId = null;
     this._nextId = 0;
@@ -265,8 +268,20 @@ class CdpBridge {
   /**
    * 在页面上下文调用同源 /wapi/ 接口。只允许相对路径，拒绝任意 URL，
    * 防止把会话请求发到站外。
+   *
+   * 所有调用先经过 RequestGate：串行、限速、预算、风控冷却。
    */
-  async fetchWapi(pathWithQuery, { timeoutMs = this.requestTimeoutMs } = {}) {
+  async fetchWapi(pathWithQuery, options = {}) {
+    if (!this.gate) return this._fetchWapiRaw(pathWithQuery, options);
+    const kind = /\/job\/detail/.test(pathWithQuery)
+      ? 'detail'
+      : /joblist|search\/job/.test(pathWithQuery)
+        ? 'list'
+        : 'other';
+    return this.gate.run(kind, () => this._fetchWapiRaw(pathWithQuery, options));
+  }
+
+  async _fetchWapiRaw(pathWithQuery, { timeoutMs = this.requestTimeoutMs } = {}) {
     if (typeof pathWithQuery !== 'string' || !pathWithQuery.startsWith('/wapi/')) {
       throw new CdpError('WAPI_PATH_INVALID', '只允许调用 /wapi/ 同源接口');
     }

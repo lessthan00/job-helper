@@ -8,7 +8,7 @@ const { paths, expandEnvironment } = require('./paths');
 const DEFAULTS = {
   app: {
     name: 'BOSS 职位整理助手',
-    version: '0.2.0',
+    version: '0.3.0',
     autoOpenBossWindow: true,
     openBossOnStart: true,
   },
@@ -35,8 +35,8 @@ const DEFAULTS = {
     detailApiPath: '/wapi/zpgeek/job/detail.json',
     scene: 1,
     pageSize: 30,
-    defaultPages: 3,
-    maxPages: 3,
+    defaultPages: 5,
+    maxPages: 20,
     cityRequired: true,
     maxResponseBytes: 8 * 1024 * 1024,
   },
@@ -46,6 +46,27 @@ const DEFAULTS = {
     detailMaxDelayMs: 4500,
     maxDetailRequestsPerRun: 500,
     maxConsecutiveDetailFailures: 3,
+    gateListGapMs: [2800, 4800],
+    gateDetailGapMs: [3200, 6200],
+    gateCheckGapMs: [8000, 14000],
+    gateOtherGapMs: [3000, 6000],
+    gateGlobalGapMs: 2000,
+    hourlyRequestBudget: 220,
+    hourlyListBudget: 40,
+    hourlyDetailBudget: 160,
+    hourlyCheckBudget: 12,
+    dailyRequestBudget: 1400,
+    riskCooldownBaseMs: 300000,
+    riskCooldownMaxMs: 3600000,
+  },
+  autopilot: {
+    enabled: false,
+    intervalMinutes: 60,
+    detailBatch: 40,
+    detailIdleSeconds: 180,
+    probeBaseMs: 120000,
+    probeMaxMs: 900000,
+    warmupMs: 20000,
   },
   risk: {
     stopOnCode37: true,
@@ -117,6 +138,30 @@ function validate(config) {
     throw new ConfigError('boss.defaultPages 不能大于 boss.maxPages');
   }
   assertPositiveInt(config.boss.maxResponseBytes, 'boss.maxResponseBytes');
+  if (config.boss.maxPages > 50) {
+    throw new ConfigError('boss.maxPages 不能超过 50');
+  }
+  const gaps = ['gateListGapMs', 'gateDetailGapMs', 'gateCheckGapMs', 'gateOtherGapMs'];
+  for (const key of gaps) {
+    const value = config.rateLimit[key];
+    if (!Array.isArray(value) || value.length !== 2 || value.some((n) => !Number.isInteger(n) || n < 0)) {
+      throw new ConfigError(`rateLimit.${key} 必须是两个非负整数`);
+    }
+  }
+  for (const key of [
+    'hourlyRequestBudget',
+    'hourlyListBudget',
+    'hourlyDetailBudget',
+    'hourlyCheckBudget',
+    'dailyRequestBudget',
+    'riskCooldownBaseMs',
+    'riskCooldownMaxMs',
+  ]) {
+    assertPositiveInt(config.rateLimit[key], `rateLimit.${key}`);
+  }
+  assertPositiveInt(config.autopilot.intervalMinutes, 'autopilot.intervalMinutes');
+  assertPositiveInt(config.autopilot.detailBatch, 'autopilot.detailBatch');
+  assertNonNegativeInt(config.autopilot.detailIdleSeconds, 'autopilot.detailIdleSeconds');
 
   assertPositiveInt(config.rateLimit.listMinDelayMs, 'rateLimit.listMinDelayMs');
   assertPositiveInt(config.rateLimit.detailMinDelayMs, 'rateLimit.detailMinDelayMs');

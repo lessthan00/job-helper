@@ -147,17 +147,21 @@ class BossSession {
     } catch (error) {
       const isPageError = error instanceof BossPageNotReadyError;
       const isCdpError = error instanceof CdpError;
+      const isGate = error.code === 'RATE_BLOCKED' || error.code === 'RATE_BUDGET';
       const isCityError = error.code === 'CITY_REQUIRED' || error.code === 'CITY_NOT_FOUND';
       const result = {
-        state: isCityError
-          ? 'city_invalid'
-          : isPageError
-            ? 'page_not_ready'
-            : isCdpError
-              ? 'cdp_error'
-              : 'network_error',
+        state: isGate
+          ? 'cooldown'
+          : isCityError
+            ? 'city_invalid'
+            : isPageError
+              ? 'page_not_ready'
+              : isCdpError
+                ? 'cdp_error'
+                : 'network_error',
         code: error.code || null,
         message: error.message || '接口体检失败',
+        retryAt: error.details?.retryAt || null,
         checkedAt,
         targetUrl: target.url,
       };

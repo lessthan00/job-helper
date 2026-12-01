@@ -1,0 +1,464 @@
+'use strict';
+
+const { resolveCity } = require('./boss_api');
+const { nowIso } = require('./time');
+
+const ACTIVE_STATES = new Set(['starting', 'running', 'waiting', 'cancelling']);
+const ATTENTION_STATES = new Set([
+  'login_required',
+  'risk_control',
+  'challenge',
+  'cooldown',
+  'page_not_ready',
+  'cdp_error',
+]);
+
+const META_ENABLED = 'autopilot_enabled';
+const META_INTERVAL = 'autopilot_interval_minutes';
+
+/**
+ * 持续采集（自动巡检）。
+ *
+ * 设计原则：
+ * - 只在系统空闲时跑；手动采集/详情优先，自动任务让路；
+ * - 所有请求经过 RequestGate（串行 + 限速 + 预算 + 37/35 冷却）；
+ * - 每轮先更新列表，再补一小批详情；详情没补完就下次继续；
+ * - 遇到 37/35/验证页：暂停、弹出 BOSS 窗口、指数退避后只探测一次；
+ * - 用户点“我已验证，继续”立即解除冷却并恢复。
+ */
+class AutoPilot {
+  constructor({ app, config, db, logger, store }) {
+    this.app = app;
+    this.config = config;
+    this.db = db;
+    this.logger = logger;
+    this.store = store;
+    this.settings = { ...config.autopilot };
+
+    this.enabled = this._readMeta(META_ENABLED) === '1';
+    const savedInterval = Number(this._readMeta(META_INTERVAL));
+    if (Number.isFinite(savedInterval) && savedInterval >= 5) {
+      this.settings.intervalMinutes = savedInterval;
+    }
+
+    this.state = this.enabled ? 'idle' : 'disabled';
+    this.message = this.enabled ? '等待首次巡检' : '自动采集未开启';
+    this.attention = null;
+    this.current = null;
+    this.nextRunAt = null;
+    this.lastCycleAt = null;
+    this.lastResult = null;
+    this._stopped = true;
+    this._timer = null;
+    this._active = false;
+    this._runNow = false;
+    this._probeAttempts = 0;
+    this._probeAt = 0;
+    this._warmupUntil = 0;
+    this._lastDetailAt = 0;
+    this._startedAt = null;
+  }
+
+  _readMeta(key) {
+    try {
+      return this.db.db.prepare('SELECT value FROM app_meta WHERE key = ?').get(key)?.value ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  _writeMeta(key, value) {
+    this.db.db
+      .prepare(
+        'INSERT INTO app_meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+      )
+      .run(key, String(value));
+  }
+
+  start() {
+    if (!this._stopped) return;
+    this._stopped = false;
+    this._startedAt = Date.now();
+    this._warmupUntil = this._startedAt + (this.settings.warmupMs || 20000);
+    this.logger.info('自动采集已启动', {
+      enabled: this.enabled,
+      intervalMinutes: this.settings.intervalMinutes,
+      queries: this.store.list().length,
+    });
+    this._loop();
+  }
+
+  stop() {
+    this._stopped = true;
+    if (this._timer) clearTimeout(this._timer);
+    this._timer = null;
+  }
+
+  setEnabled(enabled) {
+    this.enabled = Boolean(enabled);
+    this._writeMeta(META_ENABLED, this.enabled ? '1' : '0');
+    if (this.enabled) {
+      this.state = 'idle';
+      this.message = '已开启，准备巡检';
+      this._warmupUntil = Date.now() + Math.min(15000, this.settings.warmupMs || 15000);
+      this.attention = null;
+      this._probeAttempts = 0;
+    } else {
+      this.state = 'disabled';
+      this.message = '自动采集已暂停';
+      this.nextRunAt = null;
+    }
+    this.logger.info('自动采集开关', { enabled: this.enabled });
+    this._wake();
+    return this.snapshot();
+  }
+
+  setIntervalMinutes(minutes) {
+    const value = Math.max(5, Math.min(24 * 60, Number(minutes) || 60));
+    this.settings.intervalMinutes = value;
+    this._writeMeta(META_INTERVAL, value);
+    this._wake();
+    return this.snapshot();
+  }
+
+  runNow() {
+    if (!this.enabled) return this.setEnabled(true);
+    this._runNow = true;
+    this._warmupUntil = 0;
+    this._wake();
+    return this.snapshot();
+  }
+
+  addQuery({ city, keyword = '', pages = 5 }) {
+    const info = resolveCity(city);
+    const count = Math.max(1, Math.min(this.config.boss.maxPages, Number(pages) || 5));
+    const added = this.store.add({
+      city: info.name,
+      cityCode: info.code,
+      keyword: String(keyword || '').trim(),
+      pages: count,
+    });
+    this.logger.info('新增自动采集条件', {
+      city: info.name,
+      keyword,
+      pages: count,
+      updated: added.updated,
+    });
+    this._wake();
+    return { ...added, queries: this.store.list() };
+  }
+
+  removeQuery(id) {
+    const removed = this.store.remove(id);
+    this._wake();
+    return { removed, queries: this.store.list() };
+  }
+
+  /** 用户确认已重新登录/完成验证：清冷却、清注意状态、马上继续。 */
+  resume() {
+    this.app.gate.clearBlock({ resetRisk: true });
+    this.attention = null;
+    this._probeAttempts = 0;
+    this._probeAt = 0;
+    this.state = this.enabled ? 'idle' : 'disabled';
+    this.message = '已恢复，等待继续';
+    this._warmupUntil = 0;
+    this._wake();
+    return this.snapshot();
+  }
+
+  isRunningTask() {
+    return this._active;
+  }
+
+  snapshot() {
+    return {
+      enabled: this.enabled,
+      state: this.state,
+      message: this.message,
+      intervalMinutes: this.settings.intervalMinutes,
+      queries: this.store.list(),
+      current: this.current,
+      attention: this.attention,
+      nextRunAt: this.nextRunAt,
+      lastCycleAt: this.lastCycleAt,
+      lastResult: this.lastResult,
+      pendingDetails: this.store.pendingDetailCount(),
+      warmup: this._warmupUntil > Date.now(),
+      gate: this.app.gate.snapshot(),
+    };
+  }
+
+  _wake() {
+    if (this._timer) {
+      clearTimeout(this._timer);
+      this._timer = null;
+    }
+    if (this._stopped) return;
+    // 直接进入下一轮，不等待固定 tick。
+    setImmediate(() => this._loop());
+  }
+
+  async _loop() {
+    if (this._stopped) return;
+    if (this._timer) {
+      clearTimeout(this._timer);
+      this._timer = null;
+    }
+    try {
+      await this._tick();
+    } catch (error) {
+      this.logger.error('自动采集循环异常', { error });
+      this.state = 'idle';
+      this.message = `自动采集异常：${error.message || error}`;
+    }
+    if (this._stopped) return;
+    const delay = this._nextDelay();
+    this._timer = setTimeout(() => this._loop(), delay);
+  }
+
+  _nextDelay() {
+    if (!this.enabled) return 30000;
+    if (this._active) return 5000;
+    const now = Date.now();
+    if (this.attention) return Math.max(5000, Math.min(60000, this._probeAt - now));
+    if (this.nextRunAt) return Math.max(3000, Math.min(60000, this.nextRunAt - now));
+    return 10000;
+  }
+
+  async _tick() {
+    if (this._stopped) return;
+    if (!this.enabled) {
+      this.state = 'disabled';
+      this.nextRunAt = null;
+      return;
+    }
+    if (this._active) return;
+    if (Date.now() < this._warmupUntil) {
+      this.state = 'warmup';
+      this.message = '启动预热中，稍后开始自动巡检…';
+      return;
+    }
+    if (this.app.isManualBusy()) {
+      this.state = 'waiting';
+      this.message = '手动任务进行中，自动采集让路';
+      return;
+    }
+
+    const gate = this.app.gate;
+    if (gate.blocked) {
+      const block = gate.snapshot().block;
+      this.attention = {
+        type: block?.reason || 'login_required',
+        message: block?.message || '请求已暂停',
+        since: block?.since ? new Date(block.since).toISOString() : new Date().toISOString(),
+        retryAt: block?.until ? new Date(block.until).toISOString() : null,
+      };
+      this.state = 'attention';
+      this.message = this.attention.message;
+      this.nextRunAt = block?.until || null;
+      return;
+    }
+
+    if (this.attention) {
+      await this._maybeProbe();
+      return;
+    }
+
+    const query = this.store.due(nowIso(), this.settings.intervalMinutes);
+    if (query) {
+      await this._runQuery(query);
+      return;
+    }
+
+    const pending = this.store.pendingDetailCount();
+    if (pending > 0 && Date.now() - this._lastDetailAt >= this.settings.detailIdleSeconds * 1000) {
+      await this._runDetailBatch(null);
+      return;
+    }
+
+    this.state = 'idle';
+    this.message = pending > 0 ? `等待补全 ${pending} 条详情…` : '本轮完成，等待下次巡检';
+    const next = this.store.list().reduce((earliest, item) => {
+      if (!item.enabled) return earliest;
+      const base = item.lastRunAt ? Date.parse(item.lastRunAt) : 0;
+      const at = base + this.settings.intervalMinutes * 60000;
+      return earliest === null || at < earliest ? at : earliest;
+    }, null);
+    this.nextRunAt = next;
+  }
+
+  async _maybeProbe() {
+    const now = Date.now();
+    if (now < this._probeAt) {
+      this.state = 'attention';
+      return;
+    }
+    const queries = this.store.list();
+    const city = this.attention?.city || queries[0]?.city || '北京';
+    this.state = 'attention';
+    this.message = '正在探测登录态…';
+    const result = await this.app.session.check({ city, keyword: '', page: 1 });
+    if (result.state === 'success' || result.state === 'logged_in') {
+      this.logger.info('探测成功，自动采集恢复');
+      this.attention = null;
+      this._probeAttempts = 0;
+      this._probeAt = 0;
+      this.app.gate.clearBlock({ resetRisk: true });
+      this.state = 'idle';
+      this.message = '登录态已恢复，继续自动采集';
+      return;
+    }
+    this._probeAttempts += 1;
+    const base = this.settings.probeBaseMs || 120000;
+    const max = this.settings.probeMaxMs || 900000;
+    const wait = Math.min(max, base * 2 ** Math.min(this._probeAttempts - 1, 4));
+    this._probeAt = now + wait;
+    this.attention = {
+      ...(this.attention || {}),
+      message: result.message || '需要重新登录或完成验证',
+      type: result.state === 'risk_control' ? 'risk_control' : 'login_required',
+      since: this.attention?.since || new Date().toISOString(),
+      retryAt: new Date(this._probeAt).toISOString(),
+    };
+    this.message = `等待验证：${result.message || ''}（约 ${Math.round(wait / 60000)} 分钟后重试）`;
+  }
+
+  _setAttention(type, message) {
+    this.attention = {
+      type,
+      message,
+      since: new Date().toISOString(),
+      retryAt: new Date(Date.now() + (this.settings.probeBaseMs || 120000)).toISOString(),
+    };
+    this._probeAttempts = 0;
+    this._probeAt = Date.now() + (this.settings.probeBaseMs || 120000);
+    this.state = 'attention';
+    this.message = message;
+    this.app.focusBossWindow();
+  }
+
+  async _runQuery(query) {
+    this._active = true;
+    this.current = {
+      kind: 'list',
+      city: query.city,
+      keyword: query.keyword,
+      pages: query.pages,
+    };
+    this.state = 'list';
+    this.message = `更新列表：${query.city} · ${query.keyword || '全部'}（${query.pages} 页）`;
+    this.logger.info('自动采集：开始更新列表', this.current);
+
+    const pages = Math.max(1, Math.min(query.pages, this.config.boss.maxPages));
+    let result = null;
+    try {
+      result = await this.app.collector.run({
+        city: query.city,
+        keyword: query.keyword,
+        pages,
+        onProgress: (snapshot) => {
+          this.app.collection = snapshot;
+          this.message = snapshot.message || this.message;
+        },
+      });
+      this.app.collection = result;
+    } catch (error) {
+      this.logger.error('自动采集：列表更新异常', { error });
+      this.store.touch(query.id, { state: 'error', message: error.message });
+      this._setAttention('error', `列表更新异常：${error.message}`);
+      this._active = false;
+      this.current = null;
+      return;
+    } finally {
+      this._active = false;
+    }
+
+    this.lastCycleAt = new Date().toISOString();
+    this.lastResult = {
+      kind: 'list',
+      state: result.state,
+      city: query.city,
+      keyword: query.keyword,
+      inserted: result.inserted,
+      updated: result.updated,
+      at: this.lastCycleAt,
+    };
+    this.store.touch(query.id, { state: result.state, message: result.message });
+
+    if (ATTENTION_STATES.has(result.state)) {
+      this._setAttention(
+        result.state === 'cooldown' ? 'login_required' : result.state,
+        result.message || '需要处理登录/验证',
+      );
+      this.current = null;
+      return;
+    }
+
+    this.current = null;
+    // 列表成功后立即补一小批详情。
+    await this._runDetailBatch(query.city);
+  }
+
+  async _runDetailBatch(city) {
+    const ids = this.store.pickDetailIds({
+      city,
+      limit: this.settings.detailBatch,
+    });
+    if (ids.length === 0) {
+      this.state = 'idle';
+      this.message = city ? `${city} 暂无待补全详情` : '暂无待补全详情';
+      return;
+    }
+    this._active = true;
+    this.current = { kind: 'detail', city, count: ids.length };
+    this.state = 'detail';
+    this.message = `补全详情：${ids.length} 条${city ? `（${city}）` : ''}`;
+    this.logger.info('自动采集：开始补全详情', { city, count: ids.length });
+
+    let result = null;
+    try {
+      result = await this.app.detailCollector.run({
+        jobIds: ids,
+        onProgress: (snapshot) => {
+          this.app.detail = snapshot;
+          this.message = snapshot.message || this.message;
+        },
+      });
+      this.app.detail = result;
+    } catch (error) {
+      this.logger.error('自动采集：详情补全异常', { error });
+      this._setAttention('error', `详情补全异常：${error.message}`);
+      this._active = false;
+      this.current = null;
+      return;
+    } finally {
+      this._active = false;
+    }
+
+    this._lastDetailAt = Date.now();
+    this.lastCycleAt = new Date().toISOString();
+    this.lastResult = {
+      kind: 'detail',
+      state: result.state,
+      succeeded: result.succeeded,
+      failed: result.failed,
+      at: this.lastCycleAt,
+    };
+
+    if (ATTENTION_STATES.has(result.state)) {
+      this._setAttention(
+        result.state === 'cooldown' ? 'login_required' : result.state,
+        result.message || '需要处理登录/验证',
+      );
+      this.current = null;
+      return;
+    }
+
+    this.current = null;
+    this.state = 'idle';
+    this.message = `详情批次完成：成功 ${result.succeeded} 条`;
+  }
+}
+
+module.exports = { AutoPilot, ACTIVE_STATES };
