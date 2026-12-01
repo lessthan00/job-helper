@@ -8,6 +8,7 @@ const { BasicCollector } = require('./collector_basic');
 const { DetailCollector } = require('./collector_detail');
 const { queryJobs, getJobWithDetail } = require('./job_query');
 const { exportCityJobs } = require('./export');
+const { importJobsFromFiles } = require('./import_json');
 const { resolveCity } = require('./boss_api');
 const { detectWebView2Runtime, formatBytes } = require('./runtime_check');
 const { paths, ensureRuntimeDirs } = require('./paths');
@@ -140,6 +141,8 @@ class Application {
         getJobDetail: (jobId) => this.getJobDetail(jobId),
         chooseExportDir: () => this.chooseExportDir(),
         exportJobs: (body) => this.exportJobs(body),
+        chooseImportFiles: () => this.chooseImportFiles(),
+        importJobs: (body) => this.importJobs(body),
         openExportDir: (body) => this.openExportDir(body),
         openDataDir: () => this.openDataDir(),
         quit: () => this.shutdown('ui-quit'),
@@ -151,6 +154,7 @@ class Application {
     this.logger.info('控制台窗口已就绪', { url: `http://127.0.0.1:${this.ui.port}/` });
 
     this._startCdpMonitor();
+    this._applyFirstRunDefaults();
     this.autopilot.start();
 
     if (this.config.app.openBossOnStart || this.config.app.autoOpenBossWindow) {
@@ -370,6 +374,30 @@ class Application {
       },
       logs: this.logger.recent.slice(-this.config.ui.maxRecentLogs),
     };
+  }
+
+  _applyFirstRunDefaults() {
+    // 首次运行默认：自动采集开启、安装版开机自启。
+    // 用户手动关闭后写标记，之后不再强行打开。
+    try {
+      const marker = this.db.db
+        .prepare("SELECT value FROM app_meta WHERE key = 'defaults_v3'")
+        .get();
+      if (marker) return;
+      this.autopilot.setEnabled(true);
+      if (process.pkg && !this.autostart.enabled) {
+        this.setAutostart(true);
+      }
+      this.db.db
+        .prepare("INSERT INTO app_meta(key, value) VALUES ('defaults_v3', '1')")
+        .run();
+      this.logger.info('首次运行默认设置已应用', {
+        autopilot: true,
+        autostart: this.autostart.enabled,
+      });
+    } catch (error) {
+      this.logger.warn('应用默认设置失败', { error });
+    }
   }
 
   _persistGateBlock(block) {

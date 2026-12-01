@@ -1581,3 +1581,24 @@ input[type="text"]:focus {
   50% { margin-left: 65%; }
   100% { margin-left: 0; }
 }
+
+.import-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px dashed rgba(38, 70, 83, 0.16);
+  flex-wrap: wrap;
+}
+
+.import-result {
+  margin-top: 10px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: #43565e;
+}
+
+.import-result .import-error {
+  color: #b4553c;
+}

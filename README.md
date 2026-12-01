@@ -2,7 +2,7 @@
 
 > Windows 11 本机运行的 BOSS 直聘职位信息辅助整理工具。独立 WebView2 窗口复用真实登录态，Node.js 负责业务逻辑，SQLite 去重，按城市导出 JSON。
 
-**当前状态：v0.4.1 / Round 9 可运行。** 持续采集支持“按省份（全部城市）”与“全部页（不限页数）”；控制台主界面收敛为：持续采集 + 本地职位 + 导出。请求闸门（串行 + 限速 + 预算 + 37/35 冷却持久化）与验证弹窗保持。原有的两阶段采集、SQLite 去重/增量、筛选、按城市导出、NSIS 安装包保持可用。
+**当前状态：v0.5.0 / Round 10 可运行。** 控制台只剩一页：持续采集 + 本地职位 + 导出/导入。手动采集、采集进度、接口体检已移除；首次运行默认开启自动采集，安装版默认写入开机自启；导出的 JSON 可在另一台机器/另一个人导入并按 `job_id` 去重合并。
 
 ![控制台](docs/assets/round2-ui.png)
 
@@ -15,15 +15,15 @@
 BOSS 直聘的职位信息适合按城市、关键词、薪资、经验、学历逐层筛选。手动复制岗位既慢又容易漏。本工具把流程收敛为：
 
 1. 在工具的独立 WebView2 窗口里扫码登录（不碰日常 Edge/Chrome 数据）；
-2. 打开「持续采集」，选省份（全部城市）或城市 + 关键词，页数默认全部；
-3. 工具按限速在后台轮转更新列表和详情，打开控制台即可直接筛选查询；
-4. 需要时再手动补详情、按城市导出 JSON；`job_id` 去重、时间窗口增量更新。
+2. 打开即自动采集：省份（全部城市）或城市 + 关键词，页数默认全部；
+3. 工具按限速在后台轮转更新列表和详情，你随时筛选查询；
+4. 导出 JSON 给别人，或导入别人分享的 JSON，按 `job_id` 自动去重。
 
 **只读、可见、本机运行。** 不自动打招呼、不投递、不发消息。按用户明确要求，保存列表页展示的招聘者昵称/头衔/活跃状态，仅用于本地识别与拉黑；不采集联系方式、头像或候选人信息。
 
 ---
 
-## 2. 已完成能力（Round 1–9）
+## 2. 已完成能力（Round 1–10）
 
 | 能力 | 状态 | 说明 |
 |---|---|---|
@@ -32,8 +32,8 @@ BOSS 直聘的职位信息适合按城市、关键词、薪资、经验、学历
 | CDP 连接 | ✅ | `--remote-debugging-port`，Node 只连 `127.0.0.1` |
 | 页面上下文 fetch | ✅ | 在 BOSS 页面里执行 `fetch('/wapi/...')`，不从 Node 直连 BOSS |
 | 登录态体检 | ✅ | 未登录实测 HTTP 200 + `code=37`；风控实测 `code=35` 正确停止 |
-| 阶段一列表采集 | ✅ | 城市/省份 + 关键词 + 全部页（0=不限），页间由闸门限速 |
-| 持续采集 | ✅ | 省份/城市条件，自动轮转列表 + 详情，打开即查 |
+| 持续采集 | ✅ | 默认开启；省份/城市条件，自动轮转列表 + 详情 |
+| 数据共享 | ✅ | 导出 JSON 给对方，导入按 job_id 去重合并 |
 | 省份范围 | ✅ | 34 省 / 372 城市；按 cursor 逐城市续跑 |
 | 请求闸门 | ✅ | 全部 `/wapi` 串行；列表 2.8–4.8s、详情 3.2–6.2s；小时/天预算 |
 | 风控冷却 | ✅ | 37/35 指数退避（5→60 分钟），持久化，重启不丢 |
@@ -49,7 +49,7 @@ BOSS 直聘的职位信息适合按城市、关键词、薪资、经验、学历
 | 本地控制台 | ✅ | 令牌校验、CSP、无 CORS、只绑定 `127.0.0.1` |
 | 环境体检 | ✅ | `npm run doctor`，`--cdp` 实测窗口 + CDP |
 | exe 打包 | ✅ | `@yao-pkg/pkg`，默认 Console 子系统，`--gui` 可选 |
-| 安装包 | ✅ | NSIS 安装包 16.2 MB，按用户安装、保留数据 |
+| 安装包 | ✅ | NSIS 安装包，按用户安装、保留数据；默认开机自启 |
 
 ### 持续采集怎么工作
 
@@ -223,10 +223,10 @@ npm start
 
 1. 创建独立的 `%LOCALAPPDATA%\BossJobHelper\WebView2` 配置目录；
 2. 打开“控制台”和“BOSS直聘 · 登录与采集窗口”两个 WebView2 窗口；
-3. 在 BOSS 窗口里点击顶部 **APP扫码登录**，用手机扫码；
-4. 回到控制台，选择城市、输入关键词，点 **测试列表接口**。
+3. 在 BOSS 窗口里扫码登录；
+4. 回控制台确认监控条件（默认已有一条；可改成自己省份/城市），自动采集默认已开启。
 
-未登录时看到 `code=37` 是正常的。登录成功后应看到 `code=0` 和职位样本。
+未登录时接口返回 `code=37` 是正常的：闸门会冷却并弹出 BOSS 窗口，登录后点“我已验证，继续”即可。安装版首次运行会默认写入开机自启。
 
 > 如果当前环境禁止把 WebView2 数据写到 `%LOCALAPPDATA%`（例如受限沙箱/企业策略），设置一个可写目录：
 >
@@ -317,6 +317,21 @@ npm run import:legacy -- --source ..\boss-jobs
 - 历史数据里的 `boss_name` 实际是公司名，因此不写入招聘者姓名，只保留头衔/活跃状态；
 - 2026-12-01 实测：导入 895 条（含重复），新增 731，更新 164，最终 821 职位 / 630 详情。
 
+### 两人共用：导出 / 导入
+
+1. A 在“数据共享 · 导出 / 导入”里选择目录（城市留空 = 全部），点 **导出 JSON**；
+2. 把生成的 `城市_001.json`（或整个目录）发给 B；
+3. B 在自己的软件里点 **导入对方分享的 JSON**，可多选/分片；导入后自动刷新列表；
+4. 去重规则：按 `job_id` upsert；重复职位只更新字段，不新增；`first_seen_at` 取更早、`last_checked_at` 取更晚；
+5. 结果会显示“新增 / 更新 / 详情 / 跳过”，失败文件单独列出，不影响其他文件。
+
+命令行导入（不打开窗口）：
+
+```powershell
+node scripts/import-json.js D:\share\成都_001.json
+node scripts/import-json.js --dir D:\share\exports
+```
+
 ---
 
 ## 7. 配置
@@ -351,7 +366,7 @@ npm run build -- --out-dir=dist-next   # exe 正在运行时输出到新目录�
 ```text
 dist\ 或 dist-next\
 ├── BossJobHelper.exe
-├── BossJobHelper-Setup-0.4.1.exe   # NSIS 安装包（双击即装）
+├── BossJobHelper-Setup-0.5.0.exe   # NSIS 安装包（双击即装）
 ├── native\webview2-host.exe
 ├── native\WebView2Loader.dll
 ├── run-debug.cmd              # 双击排错：显示退出码和日志路径
@@ -368,18 +383,18 @@ dist\ 或 dist-next\
 
 | 文件 | 体积 |
 |---|---|
-| `BossJobHelper.exe` | 57.1 MiB（59,929,949 bytes） |
+| `BossJobHelper.exe` | 57.1 MiB（59,934,328 bytes） |
 | `native/webview2-host.exe` | 3.1 MiB（3,251,915 bytes） |
 | `native/WebView2Loader.dll` | 161 KiB（164,704 bytes） |
-| 安装后合计 | 60.4 MiB（63,346,568 bytes） |
-| portable zip | 23.4 MiB（24,631,982 bytes） |
-| **NSIS 安装包** | **16.2 MiB（16,986,235 bytes）** |
+| 安装后合计 | 60.4 MiB（63,350,947 bytes） |
+| portable zip | 23.4 MiB（24,636,481 bytes） |
+| **NSIS 安装包** | **16.2 MiB（16,991,135 bytes）** |
 
 安装（无需管理员）：
 
 ```powershell
 # 方式一：NSIS 安装包（推荐）
-.\BossJobHelper-Setup-0.4.1.exe
+.\BossJobHelper-Setup-0.5.0.exe
 
 # 方式二：PowerShell 便携安装
 powershell -ExecutionPolicy Bypass -File .\install.ps1 -Desktop
@@ -481,7 +496,7 @@ WebView2 无法在指定的 `userDataFolder` 创建控制器。常见原因：
 1. 安装 Node.js ≥ 22.13（源码运行）或直接用安装包/打包产物；
 2. 确认 WebView2 Runtime 存在（Win11 通常自带）；
 3. 源码：复制仓库 → `npm install` → `npm start`；
-4. 安装包：复制 `BossJobHelper-Setup-0.4.1.exe` 到目标机 → 双击安装；
+4. 安装包：复制 `BossJobHelper-Setup-0.5.0.exe` 到目标机 → 双击安装；
 5. 便携版：复制整个 `dist`（含 `native/`）→ 双击 `BossJobHelper.exe`；
 6. 登录态不随仓库迁移；首次在新机器上重新扫码；
 7. 如需带走数据，复制 `%LOCALAPPDATA%\BossJobHelper\data\`（不要把 `WebView2\` 目录跨机器复制）。
@@ -501,6 +516,7 @@ WebView2 无法在指定的 `userDataFolder` 创建控制器。常见原因：
 | Round 7 | NSIS 安装包 + 体积实测 + 安装/卸载验证 | ✅ |
 | Round 8 | 持续采集 + 请求闸门 + 开机自启 + 验证弹窗 | ✅ |
 | Round 9 | 省份范围 + 无页数上限 + 控制台改版 | ✅ |
+| Round 10 | 移除手动采集 + 默认自动/自启 + JSON 导入导出 | ✅ |
 
 每轮结束更新本 README 与 `docs/DEVELOPMENT.md`，一轮一个 commit。
 

@@ -278,6 +278,19 @@ function createUiServer({ uiDir, token, handlers, logger }) {
         return;
       }
 
+      if (req.method === 'POST' && pathname === '/api/import/choose') {
+        const data = await handlers.chooseImportFiles();
+        sendJson(res, 200, { ok: true, data });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/import') {
+        const body = await readJson(req);
+        const data = await handlers.importJobs(body);
+        sendJson(res, 200, { ok: true, data });
+        return;
+      }
+
       if (req.method === 'POST' && pathname === '/api/export') {
         const body = await readJson(req);
         const data = await handlers.exportJobs(body);

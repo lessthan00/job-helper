@@ -300,6 +300,7 @@
   }
 
   function renderCollection(collection) {
+    if (!$('collect-badge')) return;
     const c = collection || null;
     state.collection = c;
     const badge = $('collect-badge');
@@ -345,6 +346,7 @@
   }
 
   function renderDetail(detail) {
+    if (!$('detail-badge')) return;
     const d = detail || null;
     state.detail = d;
     const badge = $('detail-badge');
@@ -581,8 +583,6 @@
     $('cdp-port').textContent = `CDP :${cdp.port ?? '—'}`;
     $('db-count').textContent = `职位 ${data.db?.jobsBasic ?? 0} 条 · 详情 ${data.db?.jobsDetail ?? 0} 条`;
 
-    renderCollection(c);
-    renderDetail(d);
     if (data.export && !state.exportResult) {
       state.exportResult = data.export;
       renderExport(data.export);
@@ -829,24 +829,6 @@
     for (const job of data.jobs) {
       const tr = document.createElement('tr');
       tr.dataset.jobId = job.job_id;
-      if (state.selected.has(job.job_id)) tr.classList.add('is-selected');
-
-      const checkCell = document.createElement('td');
-      checkCell.className = 'col-check';
-      const checkbox = document.createElement('input');
-      checkbox.type = 'checkbox';
-      checkbox.className = 'job-select';
-      checkbox.dataset.jobId = job.job_id;
-      checkbox.checked = state.selected.has(job.job_id);
-      checkbox.setAttribute('aria-label', `选择 ${job.job_name}`);
-      checkbox.addEventListener('change', () => {
-        if (checkbox.checked) state.selected.add(job.job_id);
-        else state.selected.delete(job.job_id);
-        tr.classList.toggle('is-selected', checkbox.checked);
-        updateSelection();
-      });
-      checkCell.appendChild(checkbox);
-      tr.appendChild(checkCell);
 
       const titleCell = document.createElement('td');
       const title = document.createElement('span');
@@ -914,6 +896,7 @@
   }
 
   function updateSelection() {
+    if (!$('selected-count')) return;
     $('selected-count').textContent = String(state.selected.size);
     const detailActive = Boolean(state.detail && ACTIVE_DETAIL_STATES.has(state.detail.state));
     $('detail-next').disabled = state.selected.size === 0 || detailActive;
@@ -1179,6 +1162,46 @@
     }
   }
 
+  async function importJson() {
+    const button = $('import-json-btn');
+    button.disabled = true;
+    button.classList.add('is-loading');
+    try {
+      const picked = await api('/api/import/choose', { method: 'POST', body: {} });
+      if (!picked.files || picked.files.length === 0) {
+        showToast('没有选择文件');
+        return;
+      }
+      const stats = await api('/api/import', { method: 'POST', body: { files: picked.files } });
+      renderImportResult(stats);
+      showToast(`导入完成：新增 ${stats.inserted}，更新 ${stats.updated}`);
+      await refreshStatus({ quiet: true });
+      await loadJobs({ quiet: true });
+    } catch (error) {
+      showToast(error.message || '导入失败', true);
+    } finally {
+      button.disabled = false;
+      button.classList.remove('is-loading');
+    }
+  }
+
+  function renderImportResult(stats) {
+    const box = $('import-result');
+    box.textContent = '';
+    if (!stats) return;
+    const line = document.createElement('div');
+    line.textContent =
+      `文件 ${stats.files} · 读取 ${stats.total} · 新增 ${stats.inserted} · ` +
+      `更新 ${stats.updated} · 详情 ${stats.details} · 跳过 ${stats.skipped}`;
+    box.appendChild(line);
+    for (const err of stats.errors || []) {
+      const item = document.createElement('div');
+      item.className = 'import-error';
+      item.textContent = `${err.file}：${err.message}`;
+      box.appendChild(item);
+    }
+  }
+
   async function openExportDir() {
     try {
       const result = await api('/api/export/open', {
@@ -1221,27 +1244,14 @@
   }
 
   function bind() {
-    $('tab-collect').addEventListener('click', () => setTab('collect'));
-    $('tab-diagnose').addEventListener('click', () => setTab('diagnose'));
-    $('collect-form').addEventListener('submit', startCollection);
-    $('stop-btn').addEventListener('click', stopCollection);
     $('filter-form').addEventListener('submit', applyFilters);
     $('reset-filter').addEventListener('click', resetFilters);
     $('reload-jobs').addEventListener('click', () => loadJobs());
     $('prev-page').addEventListener('click', () => changePage(-1));
     $('next-page').addEventListener('click', () => changePage(1));
-    $('select-all').addEventListener('change', (event) => {
-      const checked = event.target.checked;
-      for (const job of state.jobs) {
-        if (checked) state.selected.add(job.job_id);
-        else state.selected.delete(job.job_id);
-      }
-      renderJobs(state.jobsMeta);
-    });
-    $('detail-next').addEventListener('click', startDetail);
-    $('detail-stop').addEventListener('click', stopDetail);
     $('choose-export-dir').addEventListener('click', chooseExportDir);
     $('export-btn').addEventListener('click', runExport);
+    $('import-json-btn').addEventListener('click', importJson);
     $('open-export-dir').addEventListener('click', openExportDir);
     $('detail-close').addEventListener('click', closeJobDetail);
     $('detail-modal').addEventListener('click', (event) => {
@@ -1250,7 +1260,6 @@
     document.addEventListener('keydown', (event) => {
       if (event.key === 'Escape') closeJobDetail();
     });
-    $('check-form').addEventListener('submit', runCheck);
     $('open-boss-btn').addEventListener('click', openBoss);
     $('gate-open-boss').addEventListener('click', openBoss);
     $('gate-reset').addEventListener('click', resetGate);

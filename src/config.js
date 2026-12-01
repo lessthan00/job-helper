@@ -8,7 +8,7 @@ const { paths, expandEnvironment } = require('./paths');
 const DEFAULTS = {
   app: {
     name: 'BOSS 职位整理助手',
-    version: '0.4.1',
+    version: '0.5.0',
     autoOpenBossWindow: true,
     openBossOnStart: true,
   },
@@ -61,13 +61,13 @@ const DEFAULTS = {
     riskCooldownMaxMs: 3600000,
   },
   autopilot: {
-    enabled: false,
+    enabled: true,
     intervalMinutes: 60,
     detailBatch: 40,
     detailIdleSeconds: 180,
     probeBaseMs: 120000,
     probeMaxMs: 900000,
-    warmupMs: 20000,
+    warmupMs: 45000,
   },
   risk: {
     stopOnCode37: true,
