@@ -4,6 +4,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 
+const SCHEMA_VERSION = 2;
+
 /**
  * SQLite 访问层。使用 Node 24 内置 node:sqlite，避免 better-sqlite3 的
  * 原生编译/预编译二进制，从而减小安装包并简化迁移。
@@ -18,10 +20,18 @@ function openDatabase({ dbPath, schemaPath, logger }) {
   db.exec('PRAGMA busy_timeout = 5000;');
   db.exec(schema);
 
-  // 轻量迁移：目前只有 schema_version=1，后续轮次在此追加。
+  // 轻量迁移：v2 增加 job_recruiter（招聘者展示信息独立表）。
+  // schema 本身用 IF NOT EXISTS，因此旧库执行后会自动补表，这里只更新版本号。
   const row = db.prepare("SELECT value FROM app_meta WHERE key = 'schema_version'").get();
   if (!row) {
-    db.prepare("INSERT INTO app_meta(key, value) VALUES ('schema_version', '1')").run();
+    db.prepare("INSERT INTO app_meta(key, value) VALUES ('schema_version', ?)").run(
+      String(SCHEMA_VERSION),
+    );
+  } else if (Number(row.value) < SCHEMA_VERSION) {
+    db.prepare("UPDATE app_meta SET value = ? WHERE key = 'schema_version'").run(
+      String(SCHEMA_VERSION),
+    );
+    logger?.info('SQLite schema 已升级', { from: row.value, to: SCHEMA_VERSION });
   }
 
   const statements = {

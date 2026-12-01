@@ -67,7 +67,7 @@ test('BasicCollector._upsertJobs：新增、更新、保留 first_seen/detail_fe
     });
 
     const first = collector._upsertJobs([makeJob('job-1'), makeJob('job-2')], '上海');
-    assert.deepEqual(first, { inserted: 2, updated: 0 });
+    assert.deepEqual(first, { inserted: 2, updated: 0, recruiters: 0 });
 
     const stored = db.db.prepare('SELECT * FROM jobs_basic WHERE job_id = ?').get('job-1');
     assert.equal(stored.job_name, 'Python 后端 job-1');
@@ -80,12 +80,49 @@ test('BasicCollector._upsertJobs：新增、更新、保留 first_seen/detail_fe
       [makeJob('job-1', { salary_desc: '30-50K' }), makeJob('job-3')],
       '上海',
     );
-    assert.deepEqual(second, { inserted: 1, updated: 1 });
+    assert.deepEqual(second, { inserted: 1, updated: 1, recruiters: 0 });
 
     const updated = db.db.prepare('SELECT * FROM jobs_basic WHERE job_id = ?').get('job-1');
     assert.equal(updated.salary_desc, '30-50K');
     assert.equal(updated.detail_fetched, 1);
     assert.equal(updated.first_seen_at, firstSeen);
+  } finally {
+    db.close();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('BasicCollector._upsertJobs：招聘者昵称/头衔写入独立表且空值不覆盖', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'boss-helper-recruiter-'));
+  const db = openDatabase({
+    dbPath: path.join(tmp, 'jobs.db'),
+    schemaPath: path.join(__dirname, '..', 'schema', 'init.sql'),
+  });
+  try {
+    const collector = new BasicCollector({
+      cdp: {},
+      config: {},
+      db,
+      logger: { info: () => {}, warn: () => {} },
+    });
+    const withRecruiter = makeJob('rec-1', {
+      boss_name: '王女士',
+      boss_title: 'HRBP',
+      boss_active: '今日活跃',
+    });
+    const saved = collector._upsertJobs([withRecruiter], '上海');
+    assert.equal(saved.recruiters, 1);
+    const row = db.db.prepare('SELECT * FROM job_recruiter WHERE job_id = ?').get('rec-1');
+    assert.equal(row.boss_name, '王女士');
+    assert.equal(row.boss_title, 'HRBP');
+    assert.equal(row.boss_active, '今日活跃');
+    assert.match(row.first_seen_at, /^20\d\d-/);
+
+    const empty = makeJob('rec-1', { boss_name: '', boss_title: '', boss_active: '' });
+    collector._upsertJobs([empty], '上海');
+    const still = db.db.prepare('SELECT * FROM job_recruiter WHERE job_id = ?').get('rec-1');
+    assert.equal(still.boss_name, '王女士');
+    assert.equal(still.boss_title, 'HRBP');
   } finally {
     db.close();
     fs.rmSync(tmp, { recursive: true, force: true });
@@ -222,7 +259,15 @@ test('queryJobs：城市、公司、薪资、经验、学历筛选与分页', ()
     });
     collector._upsertJobs(
       [
-        makeJob('a', { job_name: 'Python 后端', brand_name: '甲公司', salary_desc: '25-40K', city_name: '上海' }),
+        makeJob('a', {
+          job_name: 'Python 后端',
+          brand_name: '甲公司',
+          salary_desc: '25-40K',
+          city_name: '上海',
+          boss_name: '李经理',
+          boss_title: '技术负责人',
+          boss_active: '今日活跃',
+        }),
         makeJob('b', { job_name: 'Java 后端', brand_name: '乙公司', salary_desc: '15-20K', city_name: '上海', experience: '1-3年', degree: '大专' }),
         makeJob('c', { job_name: 'Python 数据', brand_name: '丙公司', salary_desc: '50-80K', city_name: '北京' }),
       ],
@@ -240,6 +285,8 @@ test('queryJobs：城市、公司、薪资、经验、学历筛选与分页', ()
     const python = queryJobs({ database: db, city: '上海', keyword: 'Python', page: 1, pageSize: 50 });
     assert.equal(python.total, 1);
     assert.equal(python.jobs[0].job_id, 'a');
+    assert.equal(python.jobs[0].boss_name, '李经理');
+    assert.equal(python.jobs[0].boss_title, '技术负责人');
 
     const high = queryJobs({ database: db, city: '上海', salary: '30-50', page: 1, pageSize: 50 });
     assert.equal(high.total, 1);

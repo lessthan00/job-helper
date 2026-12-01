@@ -545,6 +545,7 @@
 
     for (const [label, value] of [
       ['本地职位', data.summary.all],
+      ['有招聘者', data.summary.withRecruiter],
       ['已补详情', data.summary.detailFetched],
       ['不可用', data.summary.unavailable],
     ]) {
@@ -598,20 +599,33 @@
       const company = document.createElement('span');
       company.className = 'job-company';
       company.textContent = job.company_name || '—';
-      titleCell.append(title, company);
+      const meta = document.createElement('span');
+      meta.className = 'job-company job-meta';
+      meta.textContent = `${job.city || '—'} · 首次 ${formatDate(job.first_seen_at)}`;
+      titleCell.append(title, company, meta);
       tr.appendChild(titleCell);
 
-      tr.appendChild(makeCell(job.salary || '面议', 'job-salary'));
-      tr.appendChild(makeCell(`${job.experience || '不限'} · ${job.degree || '不限'}`, 'job-tags'));
-      tr.appendChild(makeCell(job.city || '—', 'job-tags'));
+      const recruiterCell = document.createElement('td');
+      const recruiterName = document.createElement('span');
+      recruiterName.className = 'job-recruiter';
+      recruiterName.textContent = job.boss_name || '—';
+      recruiterName.title = job.boss_name || '';
+      const recruiterTitle = document.createElement('span');
+      recruiterTitle.className = 'job-recruiter-title';
+      recruiterTitle.textContent = job.boss_title || '';
+      if (job.boss_active) {
+        recruiterTitle.textContent = [job.boss_title, job.boss_active].filter(Boolean).join(' · ');
+      }
+      recruiterCell.append(recruiterName, recruiterTitle);
+      tr.appendChild(recruiterCell);
 
-      const dateCell = document.createElement('td');
-      const date = document.createElement('span');
-      date.className = 'job-date';
-      date.textContent = formatDate(job.first_seen_at);
-      date.title = job.first_seen_at || '';
-      dateCell.appendChild(date);
-      tr.appendChild(dateCell);
+      tr.appendChild(makeCell(job.salary || '面议', 'job-salary'));
+      tr.appendChild(
+        makeCell(
+          `${job.experience || '不限'} · ${job.degree || '不限'} · ${job.city || '—'}`,
+          'job-tags',
+        ),
+      );
 
       const detailCell = document.createElement('td');
       const pill = document.createElement('span');

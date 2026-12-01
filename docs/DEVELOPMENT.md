@@ -265,7 +265,7 @@ UI 归类为“触发风控”并停止。`code=35` 已加入 `classifyListPaylo
 
 ```text
 npm test
-tests 20 / pass 19 / fail 0 / skipped 1（真实 CDP 集成默认跳过）
+tests 22 / pass 21 / fail 0 / skipped 1（真实 CDP 集成默认跳过）
 ```
 
 新增测试：
@@ -282,6 +282,18 @@ tests 20 / pass 19 / fail 0 / skipped 1（真实 CDP 集成默认跳过）
 - 未登录从 UI 启动采集：`requests=1`，`state=login_required/risk_control`，停止；侧栏登录态同步。
 - 3 条演示数据：薪资 10–20K 筛选后 1 条；勾选 2 条；下一步按钮启用；分页正常。
 - 真实登录后的 `code=0`  **仍未验证**，需要扫码。
+
+### 招聘者字段调整（2026-12-01）
+
+用户明确要求保留 `bossName` / `bossTitle`，用于识别招聘方和本地拉黑。调整如下：
+
+- schema 升到 v2，新增独立表 `job_recruiter(job_id, boss_name, boss_title, boss_active, first_seen_at, last_seen_at)`；
+- 列表页的招聘者展示字段写入该表，空值不覆盖已有值；
+- `jobs_basic.raw_json` 仍然只保留岗位字段白名单，**不包含**招聘者字段；
+- `GET /api/jobs` 返回 `boss_name` / `boss_title` / `boss_active`；
+- UI 表格新增“招聘者”列，显示昵称 + 头衔/活跃状态；
+- 合规边界调整为：仅本地识别/拉黑用途，不采集联系方式、头像、候选人信息，不对外分发；
+- 新增测试：招聘者字段写入、空值不覆盖、查询返回。
 
 ### 遗留
 

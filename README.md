@@ -2,7 +2,9 @@
 
 > Windows 11 本机运行的 BOSS 直聘职位信息辅助整理工具。独立 WebView2 窗口复用真实登录态，Node.js 负责业务逻辑，SQLite 去重，按城市导出 JSON。
 
-**当前状态：Round 2（阶段一列表采集）可运行。** 已完成独立 WebView2 窗口/私有 Profile/CDP、阶段一列表采集、SQLite `job_id` 去重与增量更新、本地筛选、勾选，以及 exe 打包。尚未进入详情补全/导出（Round 3–4）。
+**当前状态：Round 2（阶段一列表采集）可运行。** 已完成独立 WebView2 窗口/私有 Profile/CDP、阶段一列表采集、SQLite `job_id` 去重与增量更新、本地筛选、勾选，以及招聘者昵称/头衔展示。尚未进入详情补全/导出（Round 3–4）。
+
+> 注意：`dist/` 里仍是上一版 0.2.0 产物，不包含本次招聘者字段改动；按你的要求，本轮没有再次运行/打开 `dist\BossJobHelper.exe`。需要新 exe 时再执行 `npm run build`。
 
 ![控制台](docs/assets/round2-ui.png)
 
@@ -19,7 +21,7 @@ BOSS 直聘的职位信息适合按城市、关键词、薪资、经验、学历
 3. 在本地结果里筛选，再对选中的岗位补全详情；
 4. 按城市导出 JSON，按 `job_id` 去重，按时间窗口增量更新。
 
-**只读、可见、本机运行。** 不自动打招呼、不投递、不发消息，不采集招聘者/候选人个人信息。
+**只读、可见、本机运行。** 不自动打招呼、不投递、不发消息。按用户明确要求，保存列表页展示的招聘者昵称/头衔/活跃状态，仅用于本地识别与拉黑；不采集联系方式、头像或候选人信息。
 
 ---
 
@@ -34,6 +36,7 @@ BOSS 直聘的职位信息适合按城市、关键词、薪资、经验、学历
 | 登录态体检 | ✅ | 未登录实测 HTTP 200 + `code=37`；风控实测 `code=35` 正确停止 |
 | 阶段一列表采集 | ✅ | 城市 + 关键词 + 1–3 页，页间 ≥2 秒，风控即停 |
 | SQLite 去重/增量 | ✅ | `job_id` 主键 upsert；保留 `first_seen_at`，更新 `last_checked_at` |
+| 招聘者展示信息 | ✅ | `boss_name` / `boss_title` / `boss_active` 独立表保存，用于识别与拉黑 |
 | 本地筛选 | ✅ | 关键词、公司、薪资区间、经验、学历；分页 |
 | 勾选/下一步 | ✅ | 勾选状态仅用于 Round 3，不自动补详情 |
 | 本地控制台 | ✅ | 令牌校验、CSP、无 CORS、只绑定 `127.0.0.1` |
@@ -67,6 +70,7 @@ BOSS 直聘的职位信息适合按城市、关键词、薪资、经验、学历
 - 阶段一采集 API 已打通：`POST /api/collect/start`、`POST /api/collect/cancel`、`GET /api/jobs`；
 - 未登录时启动采集，第 1 次请求返回 `code=37`/`code=35`，任务进入 `login_required`/`risk_control` 并停止；
 - 已用 mock CDP 响应验证 `code=0` 的一页写入：新增 1 条、`pagesDone=1`、`requests=1`，`raw_json` 不含招聘者字段；
+- 招聘者昵称/头衔写入独立的 `job_recruiter` 表，空值不覆盖已有值；UI/接口返回 `boss_name`、`boss_title`、`boss_active`；
 - 用 3 条演示数据验证 UI 筛选（薪资 10–20K 过滤后 1 条）、勾选 2 条、分页和“下一步”禁用/启用逻辑；
 - 采集页间延迟强制 `Math.max(2000, listMinDelayMs)`，页数强制 `min(用户输入, maxPages)`。
 
@@ -233,6 +237,17 @@ boss-job-helper/
 
 **不会读写** 日常 Edge/Chrome 的 profile、Cookie、密码库。
 
+SQLite 中的招聘者展示信息单独放在 `job_recruiter` 表：
+
+```sql
+job_recruiter(
+  job_id, boss_name, boss_title, boss_active,
+  first_seen_at, last_seen_at
+)
+```
+
+它不写入 `jobs_basic.raw_json`，删除职位时随外键级联删除；导出时是否带出由导出流程控制。
+
 ---
 
 ## 7. 配置
@@ -345,7 +360,7 @@ WebView2 无法在指定的 `userDataFolder` 创建控制器。常见原因：
 
 - 仅只读采集用户主动搜索并明确触发的职位；
 - 不实现自动打招呼、投递、消息发送；
-- 不采集招聘者/候选人个人信息；
+- 招聘者昵称/头衔/活跃状态仅按用户要求保存到本地 `job_recruiter` 表，用于识别招聘方与拉黑；不采集联系方式、头像、候选人信息，不对外分发；
 - 不逆向 `__zp_stoken__`，不自动刷新 token，不使用代理池；
 - 不自动识别/绕过验证码或滑块；
 - 不对外分发采集数据；

@@ -4,10 +4,12 @@ const { salaryMatchesFilter } = require('./boss_api');
 const { AppError } = require('./errors');
 
 const SELECT_COLUMNS = `
-  job_id, security_id, job_name, brand_name, salary_desc, city_name,
-  experience, degree, first_seen_at, last_checked_at,
-  detail_fetched, unavailable
+  b.job_id, b.security_id, b.job_name, b.brand_name, b.salary_desc, b.city_name,
+  b.experience, b.degree, b.first_seen_at, b.last_checked_at,
+  b.detail_fetched, b.unavailable,
+  r.boss_name, r.boss_title, r.boss_active
 `;
+const FROM_JOIN = 'FROM jobs_basic b LEFT JOIN job_recruiter r ON r.job_id = b.job_id';
 
 function normalize(value) {
   return String(value ?? '').trim().toLowerCase();
@@ -32,6 +34,9 @@ function rowToJob(row) {
     last_checked_at: row.last_checked_at,
     detail_fetched: Boolean(row.detail_fetched),
     unavailable: Boolean(row.unavailable),
+    boss_name: row.boss_name || '',
+    boss_title: row.boss_title || '',
+    boss_active: row.boss_active || '',
     source_url: `https://www.zhipin.com/job_detail/${row.job_id}.html`,
   };
 }
@@ -63,13 +68,14 @@ function queryJobs({
   // “全国”是 BOSS 的搜索范围，不是职位所在城市；此时按全部城市展示。
   const cityFilter = cityName && cityName !== '全国' ? cityName : '';
   const rows = cityFilter
-    ? db.prepare(`SELECT ${SELECT_COLUMNS} FROM jobs_basic WHERE city_name = ? ORDER BY last_checked_at DESC, job_id`).all(cityFilter)
-    : db.prepare(`SELECT ${SELECT_COLUMNS} FROM jobs_basic ORDER BY last_checked_at DESC, job_id`).all();
+    ? db.prepare(`SELECT ${SELECT_COLUMNS} ${FROM_JOIN} WHERE b.city_name = ? ORDER BY b.last_checked_at DESC, b.job_id`).all(cityFilter)
+    : db.prepare(`SELECT ${SELECT_COLUMNS} ${FROM_JOIN} ORDER BY b.last_checked_at DESC, b.job_id`).all();
 
   const summary = {
     all: rows.length,
     detailFetched: rows.filter((row) => row.detail_fetched).length,
     unavailable: rows.filter((row) => row.unavailable).length,
+    withRecruiter: rows.filter((row) => row.boss_name).length,
   };
 
   const keywordNeedle = normalize(keyword);
@@ -121,7 +127,7 @@ function queryJobs({
 
 function getJobById({ database, jobId }) {
   const db = database.db || database;
-  const row = db.prepare(`SELECT ${SELECT_COLUMNS} FROM jobs_basic WHERE job_id = ?`).get(jobId);
+  const row = db.prepare(`SELECT ${SELECT_COLUMNS} ${FROM_JOIN} WHERE b.job_id = ?`).get(jobId);
   if (!row) throw new AppError('JOB_NOT_FOUND', '职位不存在');
   return rowToJob(row);
 }

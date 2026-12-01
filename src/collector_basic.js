@@ -324,8 +324,21 @@ class BasicCollector {
         raw_json = excluded.raw_json
     `);
 
+    // 招聘者展示字段单独表保存；空值不覆盖已有值。
+    const upsertRecruiter = db.prepare(`
+      INSERT INTO job_recruiter (
+        job_id, boss_name, boss_title, boss_active, first_seen_at, last_seen_at
+      ) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(job_id) DO UPDATE SET
+        boss_name = COALESCE(NULLIF(excluded.boss_name, ''), job_recruiter.boss_name),
+        boss_title = COALESCE(NULLIF(excluded.boss_title, ''), job_recruiter.boss_title),
+        boss_active = COALESCE(NULLIF(excluded.boss_active, ''), job_recruiter.boss_active),
+        last_seen_at = excluded.last_seen_at
+    `);
+
     let inserted = 0;
     let updated = 0;
+    let recruiters = 0;
     const checkedAt = nowIso();
 
     db.exec('BEGIN IMMEDIATE');
@@ -345,6 +358,20 @@ class BasicCollector {
           checkedAt,
           JSON.stringify(sanitizeRaw(job.raw)),
         );
+        const bossName = String(job.boss_name || '').trim();
+        const bossTitle = String(job.boss_title || '').trim();
+        const bossActive = String(job.boss_active || '').trim();
+        if (bossName || bossTitle || bossActive) {
+          upsertRecruiter.run(
+            job.job_id,
+            bossName,
+            bossTitle,
+            bossActive,
+            checkedAt,
+            checkedAt,
+          );
+          recruiters += 1;
+        }
         if (existed) updated += 1;
         else inserted += 1;
       }
@@ -353,7 +380,7 @@ class BasicCollector {
       try { db.exec('ROLLBACK'); } catch { /* ignore */ }
       throw error;
     }
-    return { inserted, updated };
+    return { inserted, updated, recruiters };
   }
 }
 

@@ -35,10 +35,24 @@ CREATE TABLE IF NOT EXISTS jobs_detail (
   fetched_at    TEXT
 );
 
+-- 招聘者展示信息：按用户明确要求保存 bossName / bossTitle / bossOnline，
+-- 仅用于本地识别招聘方与拉黑，不写入 raw_json，不采集联系方式、头像或候选人信息。
+-- 独立成表，便于后续导出/删除时单独控制。
+CREATE TABLE IF NOT EXISTS job_recruiter (
+  job_id        TEXT PRIMARY KEY REFERENCES jobs_basic(job_id) ON DELETE CASCADE ON UPDATE CASCADE,
+  boss_name     TEXT,
+  boss_title    TEXT,
+  boss_active   TEXT,
+  first_seen_at TEXT NOT NULL,
+  last_seen_at  TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_recruiter_name ON job_recruiter(boss_name);
+
 -- 内部元数据：schema_version、上次导出时间等。不属于业务数据。
 CREATE TABLE IF NOT EXISTS app_meta (
   key   TEXT PRIMARY KEY,
   value TEXT
 );
 
-INSERT OR IGNORE INTO app_meta(key, value) VALUES ('schema_version', '1');
+INSERT OR IGNORE INTO app_meta(key, value) VALUES ('schema_version', '2');

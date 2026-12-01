@@ -11,6 +11,8 @@
 | SQLite `job_id` 去重 | 通过 | `ON CONFLICT(job_id)` upsert |
 | `first_seen_at` / `last_checked_at` | 通过 | 更新时保留 first_seen，只刷新 last_checked |
 | `raw_json` 隐私白名单 | 通过 | 不含 bossName / bossTitle / encryptBossId |
+| 招聘者展示信息 | 通过 | `boss_name`/`boss_title`/`boss_active` 写入独立 `job_recruiter` 表 |
+| 招聘者 UI | 通过 | 表格新增“招聘者”列；空值显示 `—` |
 | 登录/风控停止 | 通过 | 37/35 立即停止，不重试 |
 | 本地筛选 | 通过 | 关键词、公司、薪资、经验、学历 |
 | 分页 | 通过 | 50 条/页，前后翻页 |
@@ -18,6 +20,13 @@
 | UI 进度 | 通过 | 页数/请求/新增/更新/进度条/消息 |
 | 延迟/页数上限 | 通过 | `max(2000, listMinDelayMs)`，`min(input, maxPages)` |
 | 打包版运行 | 通过 | `v0.2.0`，`mode: packaged`，2 targets，CDP 可用 |
+
+## 测试
+
+```text
+npm test
+tests 22 / pass 21 / fail 0 / skipped 1（真实 CDP 集成默认跳过）
+```
 
 ## API
 
@@ -54,7 +63,8 @@ UI 正确显示“需要登录”或“触发风控”，并同步更新侧栏�
 - `requests=1`；
 - `inserted=1`；
 - `raw_json` 不含招聘者字段；
-- 第二次运行同一 `job_id` 时 `updated` 增加，`first_seen_at` 不变，`detail_fetched` 保留。
+- 第二次运行同一 `job_id` 时 `updated` 增加，`first_seen_at` 不变，`detail_fetched` 保留；
+- `boss_name`/`boss_title`/`boss_active` 写入独立 `job_recruiter` 表，空值不覆盖已有值。
 
 ### UI 演示数据
 
@@ -65,7 +75,9 @@ UI 正确显示“需要登录”或“触发风控”，并同步更新侧栏�
 - 分页、空状态、汇总 chips 正常；
 - 截图见 `docs/assets/round2-ui-table.png`。
 
-> 演示数据不是 BOSS 真实职位；仅用于 UI 验收。
+> 演示数据不是 BOSS 真实职位；仅用于 UI 验收。招聘者昵称/头衔是演示值，真实值来自列表接口。
+
+> 本次招聘者字段改动只完成了源码与测试验证；因为用户要求不再运行 `dist\BossJobHelper.exe`，本轮没有重新打包/启动该 exe。现有 `dist/` 仍是上一版。
 
 ## 截图
 
@@ -77,9 +89,11 @@ UI 正确显示“需要登录”或“触发风控”，并同步更新侧栏�
 
 ![风控停止](assets/round2-collect-risk.png)
 
-### 本地职位与筛选
+### 本地职位、招聘者与筛选
 
 ![本地职位](assets/round2-ui-table.png)
+
+演示数据中的“王女士 / HRBP”“李先生 / 技术负责人”用于验证 `boss_name` / `boss_title` 列；真实数据来自列表接口。
 
 ## 未完成/待确认
 
