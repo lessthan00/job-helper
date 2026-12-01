@@ -210,6 +210,7 @@ class DetailCollector {
             return this._finish(run, 'cooldown', error.message, onProgress, {
               retryAt: error.details?.retryAt || null,
               code: error.details?.code || null,
+              reason: error.details?.reason || null,
             });
           }
           if (error instanceof BossPageNotReadyError) {

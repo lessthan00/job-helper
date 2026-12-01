@@ -113,13 +113,13 @@ class BasicCollector {
 
   async run({ city, keyword = '', pages, onProgress } = {}) {
     this.reset();
-    const requestedPages = Math.max(
-      1,
-      Math.min(
-        Number.isInteger(Number(pages)) ? Number(pages) : this.config.boss.defaultPages,
-        this.config.boss.maxPages,
-      ),
-    );
+    // pages = 0 / 非数字 表示“不设上限”：一直翻到 hasMore=false 或触发闸门预算。
+    const rawPages = Number(pages);
+    const unlimited = !Number.isFinite(rawPages) || rawPages <= 0;
+    const configuredMax = Number(this.config.boss.maxPages) || 0;
+    const requestedPages = unlimited
+      ? 0
+      : Math.max(1, configuredMax > 0 ? Math.min(rawPages, configuredMax) : rawPages);
     const run = {
       id: `run-${Date.now()}`,
       state: 'running',
@@ -156,11 +156,11 @@ class BasicCollector {
         city: cityInfo.name,
         cityCode: cityInfo.code,
         keyword: run.keyword || '(空)',
-        pages: requestedPages,
+        pages: requestedPages || 'all',
       });
       this._emit(run, { message: `正在采集第 1 页…`, currentPage: 1 }, onProgress);
 
-      for (let page = 1; page <= requestedPages; page += 1) {
+      for (let page = 1; requestedPages === 0 || page <= requestedPages; page += 1) {
         if (this.cancelled) {
           return this._finish(run, 'cancelled', '用户已停止采集', onProgress);
         }
@@ -204,6 +204,7 @@ class BasicCollector {
             return this._finish(run, 'cooldown', error.message, onProgress, {
               retryAt: error.details?.retryAt || null,
               code: error.details?.code || null,
+              reason: error.details?.reason || null,
             });
           }
           if (error instanceof BossPageNotReadyError) {
@@ -285,7 +286,7 @@ class BasicCollector {
             pagesDone: page,
           });
         }
-        if (page === requestedPages) {
+        if (requestedPages > 0 && page === requestedPages) {
           return this._finish(run, 'completed', `已达到本次页数上限（${requestedPages} 页）`, onProgress, {
             pagesDone: page,
           });

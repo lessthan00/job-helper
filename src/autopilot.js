@@ -1,6 +1,8 @@
 'use strict';
 
 const { resolveCity } = require('./boss_api');
+const { citiesOfProvince, resolveProvince } = require('./regions');
+const { AppError } = require('./errors');
 const { nowIso } = require('./time');
 
 const ACTIVE_STATES = new Set(['starting', 'running', 'waiting', 'cancelling']);
@@ -129,21 +131,43 @@ class AutoPilot {
     return this.snapshot();
   }
 
-  addQuery({ city, keyword = '', pages = 5 }) {
-    const info = resolveCity(city);
-    const count = Math.max(1, Math.min(this.config.boss.maxPages, Number(pages) || 5));
-    const added = this.store.add({
-      city: info.name,
-      cityCode: info.code,
-      keyword: String(keyword || '').trim(),
-      pages: count,
-    });
-    this.logger.info('新增自动采集条件', {
-      city: info.name,
-      keyword,
-      pages: count,
-      updated: added.updated,
-    });
+  addQuery({ city, keyword = '', pages = 0, scope = 'city', province = null }) {
+    const pageCount = Math.max(0, Number(pages) || 0);
+    let added;
+    if (scope === 'province') {
+      const provinceName = resolveProvince(province || city);
+      if (!provinceName) {
+        throw new AppError('PROVINCE_INVALID', `无法识别省份：${province || city}`);
+      }
+      added = this.store.add({
+        city: provinceName,
+        cityCode: null,
+        keyword: String(keyword || '').trim(),
+        pages: pageCount,
+        scope: 'province',
+        province: provinceName,
+      });
+      this.logger.info('新增省份监控', {
+        province: provinceName,
+        cities: citiesOfProvince(provinceName).length,
+        keyword,
+        pages: pageCount,
+      });
+    } else {
+      const info = resolveCity(city);
+      added = this.store.add({
+        city: info.name,
+        cityCode: info.code,
+        keyword: String(keyword || '').trim(),
+        pages: pageCount,
+        scope: 'city',
+      });
+      this.logger.info('新增城市监控', {
+        city: info.name,
+        keyword,
+        pages: pageCount,
+      });
+    }
     this._wake();
     return { ...added, queries: this.store.list() };
   }
@@ -247,16 +271,23 @@ class AutoPilot {
 
     const gate = this.app.gate;
     if (gate.blocked) {
-      const block = gate.snapshot().block;
+      const block = gate.snapshot().block || {};
+      // 预算用尽不是风控：只等待，不弹窗、不要求重新登录。
+      if (String(block.reason || '').includes('budget')) {
+        this.state = 'waiting';
+        this.message = block.message || '请求预算用尽，等待恢复';
+        this.nextRunAt = block.until || null;
+        return;
+      }
       this.attention = {
-        type: block?.reason || 'login_required',
-        message: block?.message || '请求已暂停',
-        since: block?.since ? new Date(block.since).toISOString() : new Date().toISOString(),
-        retryAt: block?.until ? new Date(block.until).toISOString() : null,
+        type: block.reason || 'login_required',
+        message: block.message || '请求已暂停',
+        since: block.since ? new Date(block.since).toISOString() : new Date().toISOString(),
+        retryAt: block.until ? new Date(block.until).toISOString() : null,
       };
       this.state = 'attention';
       this.message = this.attention.message;
-      this.nextRunAt = block?.until || null;
+      this.nextRunAt = block.until || null;
       return;
     }
 
@@ -338,23 +369,90 @@ class AutoPilot {
     this.app.focusBossWindow();
   }
 
-  async _runQuery(query) {
-    this._active = true;
-    this.current = {
-      kind: 'list',
-      city: query.city,
-      keyword: query.keyword,
-      pages: query.pages,
-    };
-    this.state = 'list';
-    this.message = `更新列表：${query.city} · ${query.keyword || '全部'}（${query.pages} 页）`;
-    this.logger.info('自动采集：开始更新列表', this.current);
+  _pagesOf(query) {
+    const p = Number(query.pages) || 0;
+    if (p <= 0) return 0;
+    const max = Number(this.config.boss.maxPages) || 0;
+    return max > 0 ? Math.min(p, max) : p;
+  }
 
-    const pages = Math.max(1, Math.min(query.pages, this.config.boss.maxPages));
-    let result = null;
+  _pauseForBudget(result) {
+    this.state = 'waiting';
+    this.message = result.message || '请求预算用尽，等待恢复';
+    this.nextRunAt = result.retryAt || null;
+  }
+
+  async _runQuery(query) {
+    if (query.scope === 'province') return this._runProvince(query);
+    this._active = true;
+    try {
+      const stop = await this._runCityTask(query, query.city);
+      if (!stop) {
+        this.store.touch(query.id, {
+          state: 'completed',
+          message: '完成',
+          resetCursor: true,
+        });
+      }
+    } finally {
+      this._active = false;
+      this.current = null;
+    }
+  }
+
+  async _runProvince(query) {
+    const provinceName = query.province || query.city;
+    const cities = citiesOfProvince(provinceName);
+    if (cities.length === 0) {
+      this._setAttention('error', `省份无法解析：${provinceName}`);
+      return;
+    }
+    let cursor = Math.min(Math.max(0, Number(query.cursor) || 0), cities.length);
+    this.logger.info('自动采集：省份巡检', {
+      province: provinceName,
+      cities: cities.length,
+      cursor,
+    });
+    this._active = true;
+    try {
+      while (cursor < cities.length) {
+        const city = cities[cursor];
+        this.current = {
+          kind: 'list',
+          city,
+          province: provinceName,
+          index: cursor + 1,
+          total: cities.length,
+        };
+        const stop = await this._runCityTask(query, city);
+        cursor += 1;
+        this.store.setCursor(query.id, cursor);
+        if (stop) return;
+      }
+      this.store.touch(query.id, {
+        state: 'completed',
+        message: `已完成 ${cities.length} 个城市`,
+        resetCursor: true,
+      });
+      this.lastCycleAt = new Date().toISOString();
+    } finally {
+      this._active = false;
+      this.current = null;
+    }
+  }
+
+  async _runCityTask(query, city) {
+    const pages = this._pagesOf(query);
+    const pageText = pages === 0 ? '全部页' : `${pages} 页`;
+    this.state = 'list';
+    this.message = `更新列表：${city} · ${query.keyword || '全部'}（${pageText}）`;
+    this.logger.info('自动采集：开始更新列表', { city, keyword: query.keyword, pages });
+    this.current = { kind: 'list', city, keyword: query.keyword, pages };
+
+    let result;
     try {
       result = await this.app.collector.run({
-        city: query.city,
+        city,
         keyword: query.keyword,
         pages,
         onProgress: (snapshot) => {
@@ -365,39 +463,35 @@ class AutoPilot {
       this.app.collection = result;
     } catch (error) {
       this.logger.error('自动采集：列表更新异常', { error });
-      this.store.touch(query.id, { state: 'error', message: error.message });
       this._setAttention('error', `列表更新异常：${error.message}`);
-      this._active = false;
-      this.current = null;
-      return;
-    } finally {
-      this._active = false;
+      return true;
     }
 
     this.lastCycleAt = new Date().toISOString();
     this.lastResult = {
       kind: 'list',
       state: result.state,
-      city: query.city,
+      city,
       keyword: query.keyword,
       inserted: result.inserted,
       updated: result.updated,
       at: this.lastCycleAt,
     };
-    this.store.touch(query.id, { state: result.state, message: result.message });
 
+    if (result.state === 'cooldown') {
+      if (String(result.reason || '').includes('budget')) {
+        this._pauseForBudget(result);
+        return true;
+      }
+      this._setAttention('login_required', result.message || '需要重新登录/验证');
+      return true;
+    }
     if (ATTENTION_STATES.has(result.state)) {
-      this._setAttention(
-        result.state === 'cooldown' ? 'login_required' : result.state,
-        result.message || '需要处理登录/验证',
-      );
-      this.current = null;
-      return;
+      this._setAttention(result.state, result.message || '需要处理登录/验证');
+      return true;
     }
 
-    this.current = null;
-    // 列表成功后立即补一小批详情。
-    await this._runDetailBatch(query.city);
+    return this._runDetailBatch(city);
   }
 
   async _runDetailBatch(city) {
@@ -408,7 +502,7 @@ class AutoPilot {
     if (ids.length === 0) {
       this.state = 'idle';
       this.message = city ? `${city} 暂无待补全详情` : '暂无待补全详情';
-      return;
+      return false;
     }
     this._active = true;
     this.current = { kind: 'detail', city, count: ids.length };
@@ -416,7 +510,7 @@ class AutoPilot {
     this.message = `补全详情：${ids.length} 条${city ? `（${city}）` : ''}`;
     this.logger.info('自动采集：开始补全详情', { city, count: ids.length });
 
-    let result = null;
+    let result;
     try {
       result = await this.app.detailCollector.run({
         jobIds: ids,
@@ -429,9 +523,7 @@ class AutoPilot {
     } catch (error) {
       this.logger.error('自动采集：详情补全异常', { error });
       this._setAttention('error', `详情补全异常：${error.message}`);
-      this._active = false;
-      this.current = null;
-      return;
+      return true;
     } finally {
       this._active = false;
     }
@@ -446,18 +538,22 @@ class AutoPilot {
       at: this.lastCycleAt,
     };
 
+    if (result.state === 'cooldown') {
+      if (String(result.reason || '').includes('budget')) {
+        this._pauseForBudget(result);
+        return true;
+      }
+      this._setAttention('login_required', result.message || '需要重新登录/验证');
+      return true;
+    }
     if (ATTENTION_STATES.has(result.state)) {
-      this._setAttention(
-        result.state === 'cooldown' ? 'login_required' : result.state,
-        result.message || '需要处理登录/验证',
-      );
-      this.current = null;
-      return;
+      this._setAttention(result.state, result.message || '需要处理登录/验证');
+      return true;
     }
 
-    this.current = null;
     this.state = 'idle';
     this.message = `详情批次完成：成功 ${result.succeeded} 条`;
+    return false;
   }
 }
 

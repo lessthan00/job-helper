@@ -17,6 +17,7 @@ const { RequestGate } = require('./request_gate');
 const { WatchStore } = require('./watch_store');
 const { AutoPilot } = require('./autopilot');
 const { getAutostart, setAutostart } = require('./autostart');
+const { listProvinces } = require('./regions');
 
 function safeTimestamp(date = new Date()) {
   return date
@@ -128,6 +129,7 @@ class Application {
         autopilotRemoveQuery: (body) => this.autopilot.removeQuery(body?.id),
         autopilotRunNow: () => this.autopilot.runNow(),
         autopilotResume: () => this.autopilot.resume(),
+        regions: () => listProvinces(),
         autostartGet: () => this.autostart,
         autostartSet: (body) => this.setAutostart(body?.enabled),
         startCollection: (body) => this.startCollection(body),
@@ -498,13 +500,10 @@ class Application {
 
     const city = String(body.city ?? '').trim();
     const keyword = String(body.keyword ?? '').trim().slice(0, 100);
-    const pages = Math.max(
-      1,
-      Math.min(
-        Number.isInteger(Number(body.pages)) ? Number(body.pages) : this.config.boss.defaultPages,
-        this.config.boss.maxPages,
-      ),
-    );
+    const rawPages = Number(body.pages);
+    const pages = Number.isFinite(rawPages) && rawPages > 0
+      ? Math.min(rawPages, this.config.boss.maxPages > 0 ? this.config.boss.maxPages : rawPages)
+      : 0;
     const cityInfo = resolveCity(city);
 
     const target = await this.session.findTarget();

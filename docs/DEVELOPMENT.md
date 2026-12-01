@@ -445,3 +445,27 @@ tests 30 / pass 29 / fail 0 / skipped 1（真实 CDP 默认跳过，测试数含
 - 不能保证不封号；37 冷却期间不绕过；
 - 详情吞吐约 1 条 / 3.2–6.2 秒；
 - 开机自启按用户注册表，重装/换用户需重新开启。
+
+---
+
+## Round 9 · 省份范围与无页数上限（2026-12-01）
+
+### 实现
+
+- `data/provinces.json`（34 省 / 372 城市）由 `scripts/generate-provinces.js` + `china-division` 生成；
+- `src/regions.js` 省份解析/展开；
+- schema v4：`watch_queries.scope/province/cursor`，旧库自动 ALTER；
+- 采集器 `pages=0` 表示一直翻到 `hasMore=false`；`boss.maxPages=0` 表示不设上限；
+- AutoPilot 省份条件按 cursor 逐城市执行“列表全部页 → 详情批次”，cursor 持久化；
+- 预算用尽进入等待（不弹验证窗），37/35 才进入注意状态；
+- 控制台改版：主界面只保留持续采集、本地职位、导出；手动采集/进度/详情/诊断移到第二页。
+
+### 验证
+
+- 44 tests / 43 pass / 1 skipped；
+- 省份下拉 34 项，四川省 21 城市；chip 显示 0/21 城市进度；
+- 打包：exe 59,929,971 bytes；安装包 16,988,998 bytes。
+
+### 已知
+
+- 全省巡检在小时预算下会跨小时完成；城市分页中断后会从第 1 页重跑（按 job_id 去重）。

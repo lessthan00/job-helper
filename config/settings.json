@@ -1,7 +1,7 @@
 {
   "app": {
     "name": "BOSS 职位整理助手",
-    "version": "0.3.0",
+    "version": "0.4.0",
     "autoOpenBossWindow": true,
     "openBossOnStart": true
   },
@@ -31,8 +31,8 @@
     "detailApiPath": "/wapi/zpgeek/job/detail.json",
     "scene": 1,
     "pageSize": 30,
-    "defaultPages": 5,
-    "maxPages": 20,
+    "defaultPages": 0,
+    "maxPages": 0,
     "cityRequired": true,
     "maxResponseBytes": 8388608
   },

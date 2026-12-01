@@ -20,14 +20,14 @@
         </div>
         <div class="topbar-right">
           <span class="pill pill-local"><span class="dot"></span> 本地 WebView2</span>
-          <span class="pill pill-version" id="app-version">v0.3.0</span>
+          <span class="pill pill-version" id="app-version">v0.4.0</span>
         </div>
       </header>
 
       <main class="layout">
         <section class="main-col">
           <section class="hero">
-            <div class="hero-kicker">ROUND 08 / AUTOPILOT</div>
+            <div class="hero-kicker">ROUND 09 / PROVINCE</div>
             <h1>把搜索页，变成可筛选的本地清单。</h1>
             <p class="hero-copy">
               开启“持续采集”后，工具按低频率自动更新列表和详情，打开就能查询本地 SQLite；
@@ -59,7 +59,7 @@
               data-tab="collect"
               role="tab"
               aria-selected="true"
-            >阶段一 · 列表采集</button>
+            >工作台</button>
             <button
               type="button"
               class="tab"
@@ -67,7 +67,7 @@
               data-tab="diagnose"
               role="tab"
               aria-selected="false"
-            >连接诊断</button>
+            >手动采集与诊断</button>
           </div>
 
           <div id="panel-collect" class="tab-panel" role="tabpanel">
@@ -89,6 +89,7 @@
                 <span class="state-badge state-unknown" id="autopilot-badge">未开启</span>
                 <span class="autopilot-message" id="autopilot-message">打开开关后开始巡检</span>
               </div>
+              <div class="progress-bar autopilot-bar" id="autopilot-bar"><span style="width:0%"></span></div>
 
               <div class="autopilot-toolbar">
                 <label class="field field-inline">
@@ -111,8 +112,19 @@
 
               <form id="autopilot-add-form" class="query-form" autocomplete="off">
                 <label class="field field-inline">
+                  <span class="field-label">范围</span>
+                  <select id="autopilot-scope">
+                    <option value="province" selected>按省份（全部城市）</option>
+                    <option value="city">按城市</option>
+                  </select>
+                </label>
+                <label class="field field-inline" id="autopilot-province-field">
+                  <span class="field-label">省份</span>
+                  <select id="autopilot-province"></select>
+                </label>
+                <label class="field field-inline hidden" id="autopilot-city-field">
                   <span class="field-label">城市</span>
-                  <input id="autopilot-city" type="text" maxlength="30" placeholder="如 成都" required />
+                  <input id="autopilot-city" type="text" maxlength="30" placeholder="如 成都" />
                 </label>
                 <label class="field field-grow">
                   <span class="field-label">关键词</span>
@@ -121,8 +133,8 @@
                 <label class="field field-pages">
                   <span class="field-label">页数</span>
                   <select id="autopilot-pages">
-                    <option value="3">3 页</option>
-                    <option value="5" selected>5 页</option>
+                    <option value="0" selected>全部页（不限）</option>
+                    <option value="5">5 页</option>
                     <option value="10">10 页</option>
                     <option value="20">20 页</option>
                   </select>
@@ -134,127 +146,6 @@
                 所有请求串行并限速：列表 2.8–4.8 秒/次，详情 3.2–6.2 秒/条，另有每小时/每天预算。
                 code=37/35 会自动冷却并弹出 BOSS 窗口，登录或验证后会自动继续。
               </p>
-            </section>
-
-            <section class="card collect-card">
-              <div class="card-head">
-                <div>
-                  <h2>开始一次列表采集</h2>
-                  <p class="card-sub">城市必填；关键词可选。页数上限 20，页间等待由限速闸门控制。</p>
-                </div>
-                <span class="tag">SQLite 本地写入</span>
-              </div>
-
-              <form id="collect-form" class="query-form" autocomplete="off">
-                <label class="field">
-                  <span class="field-label">城市 <em>必填</em></span>
-                  <input
-                    id="collect-city"
-                    name="city"
-                    type="text"
-                    list="city-options"
-                    maxlength="30"
-                    value="上海"
-                    placeholder="城市名，如 上海"
-                    required
-                  />
-                </label>
-
-                <label class="field field-grow">
-                  <span class="field-label">关键词 <em class="optional">可选</em></span>
-                  <input
-                    id="collect-keyword"
-                    name="keyword"
-                    type="text"
-                    maxlength="100"
-                    value="Python"
-                    placeholder="例如：Python、产品经理、AI Agent"
-                  />
-                </label>
-
-                <label class="field field-pages">
-                  <span class="field-label">页数</span>
-                  <select id="collect-pages" name="pages">
-                    <option value="1">1 页</option>
-                    <option value="3">3 页</option>
-                    <option value="5" selected>5 页</option>
-                    <option value="10">10 页</option>
-                    <option value="20">20 页</option>
-                  </select>
-                </label>
-
-                <button type="submit" class="btn btn-primary" id="collect-btn">
-                  <span class="btn-label">开始采集</span>
-                  <span class="btn-spinner" aria-hidden="true"></span>
-                </button>
-                <button type="button" class="btn btn-ghost btn-stop" id="stop-btn" disabled>停止</button>
-              </form>
-
-              <p class="form-note">
-                遇到 <code>code=37</code>、<code>code=35</code> 或验证页会立即停止；已获取的数据保留在本地。
-                首次使用请先到 BOSS 窗口点击“APP扫码登录”。
-              </p>
-              <datalist id="city-options">
-                <option value="上海"></option>
-                <option value="全国"></option>
-                <option value="北京"></option>
-                <option value="广州"></option>
-                <option value="深圳"></option>
-                <option value="杭州"></option>
-                <option value="成都"></option>
-                <option value="武汉"></option>
-                <option value="南京"></option>
-                <option value="苏州"></option>
-                <option value="西安"></option>
-                <option value="长沙"></option>
-                <option value="重庆"></option>
-                <option value="天津"></option>
-                <option value="郑州"></option>
-                <option value="青岛"></option>
-                <option value="合肥"></option>
-                <option value="厦门"></option>
-                <option value="福州"></option>
-                <option value="济南"></option>
-                <option value="东莞"></option>
-                <option value="佛山"></option>
-                <option value="宁波"></option>
-                <option value="无锡"></option>
-              </datalist>
-            </section>
-
-            <section class="card progress-card">
-              <div class="card-head">
-                <div>
-                  <h2>采集进度</h2>
-                  <p class="card-sub" id="collect-sub">还没有开始采集</p>
-                </div>
-                <span class="state-badge state-unknown" id="collect-badge">未开始</span>
-              </div>
-
-              <div class="progress-track" aria-hidden="true">
-                <div class="progress-bar" id="collect-bar"></div>
-              </div>
-
-              <div class="metric-grid metric-grid-compact">
-                <div class="metric">
-                  <span class="metric-label">页数</span>
-                  <strong id="collect-pages-done">0 / 0</strong>
-                </div>
-                <div class="metric">
-                  <span class="metric-label">请求</span>
-                  <strong id="collect-requests">0</strong>
-                </div>
-                <div class="metric">
-                  <span class="metric-label">新增</span>
-                  <strong id="collect-inserted">0</strong>
-                </div>
-                <div class="metric">
-                  <span class="metric-label">更新</span>
-                  <strong id="collect-updated">0</strong>
-                </div>
-              </div>
-
-              <p class="collect-message" id="collect-message">等待你输入城市和关键词。</p>
             </section>
 
             <section class="card jobs-card">
@@ -334,6 +225,154 @@
               </div>
             </section>
 
+            <section class="card export-card">
+              <div class="card-head">
+                <div>
+                  <h2>阶段三 · 按城市导出</h2>
+                  <p class="card-sub">JSON 单文件软上限 80MB，硬上限 100MB；超过自动拆分</p>
+                </div>
+                <span class="tag">本地文件</span>
+              </div>
+
+              <div class="filter-form">
+                <input id="export-city" type="text" list="city-options" value="上海" placeholder="城市" aria-label="导出城市" />
+                <select id="export-mode" aria-label="导出模式">
+                  <option value="all">全部本地职位</option>
+                  <option value="incremental">仅上次导出后的新职位</option>
+                </select>
+                <button type="button" class="btn btn-ghost btn-filter" id="choose-export-dir">选择目录</button>
+                <button type="button" class="btn btn-primary btn-filter" id="export-btn">导出 JSON</button>
+                <button type="button" class="btn btn-ghost btn-filter" id="open-export-dir">打开导出目录</button>
+              </div>
+
+              <p class="form-note" id="export-dir-note">未选择目录时，导出到默认 exports 目录下的时间戳子目录。</p>
+              <div class="export-result" id="export-result"></div>
+            </section>
+          </div>
+
+          <div id="panel-diagnose" class="tab-panel hidden" role="tabpanel">
+<section class="card collect-card">
+              <div class="card-head">
+                <div>
+                  <h2>开始一次列表采集</h2>
+                  <p class="card-sub">城市必填；关键词可选。默认翻到没有更多结果，页间等待由限速闸门控制。</p>
+                </div>
+                <span class="tag">SQLite 本地写入</span>
+              </div>
+
+              <form id="collect-form" class="query-form" autocomplete="off">
+                <label class="field">
+                  <span class="field-label">城市 <em>必填</em></span>
+                  <input
+                    id="collect-city"
+                    name="city"
+                    type="text"
+                    list="city-options"
+                    maxlength="30"
+                    value="上海"
+                    placeholder="城市名，如 上海"
+                    required
+                  />
+                </label>
+
+                <label class="field field-grow">
+                  <span class="field-label">关键词 <em class="optional">可选</em></span>
+                  <input
+                    id="collect-keyword"
+                    name="keyword"
+                    type="text"
+                    maxlength="100"
+                    value="Python"
+                    placeholder="例如：Python、产品经理、AI Agent"
+                  />
+                </label>
+
+                <label class="field field-pages">
+                  <span class="field-label">页数</span>
+                  <select id="collect-pages" name="pages">
+                    <option value="0" selected>全部页（不限）</option>
+                    <option value="1">1 页</option>
+                    <option value="3">3 页</option>
+                    <option value="5">5 页</option>
+                    <option value="10">10 页</option>
+                    <option value="20">20 页</option>
+                  </select>
+                </label>
+
+                <button type="submit" class="btn btn-primary" id="collect-btn">
+                  <span class="btn-label">开始采集</span>
+                  <span class="btn-spinner" aria-hidden="true"></span>
+                </button>
+                <button type="button" class="btn btn-ghost btn-stop" id="stop-btn" disabled>停止</button>
+              </form>
+
+              <p class="form-note">
+                遇到 <code>code=37</code>、<code>code=35</code> 或验证页会立即停止；已获取的数据保留在本地。
+                首次使用请先到 BOSS 窗口点击“APP扫码登录”。
+              </p>
+              <datalist id="city-options">
+                <option value="上海"></option>
+                <option value="全国"></option>
+                <option value="北京"></option>
+                <option value="广州"></option>
+                <option value="深圳"></option>
+                <option value="杭州"></option>
+                <option value="成都"></option>
+                <option value="武汉"></option>
+                <option value="南京"></option>
+                <option value="苏州"></option>
+                <option value="西安"></option>
+                <option value="长沙"></option>
+                <option value="重庆"></option>
+                <option value="天津"></option>
+                <option value="郑州"></option>
+                <option value="青岛"></option>
+                <option value="合肥"></option>
+                <option value="厦门"></option>
+                <option value="福州"></option>
+                <option value="济南"></option>
+                <option value="东莞"></option>
+                <option value="佛山"></option>
+                <option value="宁波"></option>
+                <option value="无锡"></option>
+              </datalist>
+            </section>
+
+            <section class="card progress-card">
+              <div class="card-head">
+                <div>
+                  <h2>采集进度</h2>
+                  <p class="card-sub" id="collect-sub">还没有开始采集</p>
+                </div>
+                <span class="state-badge state-unknown" id="collect-badge">未开始</span>
+              </div>
+
+              <div class="progress-track" aria-hidden="true">
+                <div class="progress-bar" id="collect-bar"></div>
+              </div>
+
+              <div class="metric-grid metric-grid-compact">
+                <div class="metric">
+                  <span class="metric-label">页数</span>
+                  <strong id="collect-pages-done">0 / 0</strong>
+                </div>
+                <div class="metric">
+                  <span class="metric-label">请求</span>
+                  <strong id="collect-requests">0</strong>
+                </div>
+                <div class="metric">
+                  <span class="metric-label">新增</span>
+                  <strong id="collect-inserted">0</strong>
+                </div>
+                <div class="metric">
+                  <span class="metric-label">更新</span>
+                  <strong id="collect-updated">0</strong>
+                </div>
+              </div>
+
+              <p class="collect-message" id="collect-message">等待你输入城市和关键词。</p>
+            </section>
+
             <section class="card detail-card">
               <div class="card-head">
                 <div>
@@ -373,32 +412,7 @@
               <p class="collect-message" id="detail-message">等待勾选职位。</p>
             </section>
 
-            <section class="card export-card">
-              <div class="card-head">
-                <div>
-                  <h2>阶段三 · 按城市导出</h2>
-                  <p class="card-sub">JSON 单文件软上限 80MB，硬上限 100MB；超过自动拆分</p>
-                </div>
-                <span class="tag">本地文件</span>
-              </div>
-
-              <div class="filter-form">
-                <input id="export-city" type="text" list="city-options" value="上海" placeholder="城市" aria-label="导出城市" />
-                <select id="export-mode" aria-label="导出模式">
-                  <option value="all">全部本地职位</option>
-                  <option value="incremental">仅上次导出后的新职位</option>
-                </select>
-                <button type="button" class="btn btn-ghost btn-filter" id="choose-export-dir">选择目录</button>
-                <button type="button" class="btn btn-primary btn-filter" id="export-btn">导出 JSON</button>
-                <button type="button" class="btn btn-ghost btn-filter" id="open-export-dir">打开导出目录</button>
-              </div>
-
-              <p class="form-note" id="export-dir-note">未选择目录时，导出到默认 exports 目录下的时间戳子目录。</p>
-              <div class="export-result" id="export-result"></div>
-            </section>
-          </div>
-
-          <div id="panel-diagnose" class="tab-panel hidden" role="tabpanel">
+            
             <section class="card query-card">
               <div class="card-head">
                 <div>

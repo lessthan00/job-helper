@@ -54,7 +54,7 @@ function setup() {
     },
   };
   const config = {
-    boss: { maxPages: 20 },
+    boss: { maxPages: 0 },
     autopilot: {
       enabled: false,
       intervalMinutes: 60,
@@ -110,9 +110,35 @@ test('AutoPilot：到期条件先更新列表再补详情，页数受 maxPages �
     ctx.autopilot._warmupUntil = 0;
     await ctx.autopilot._tick();
     assert.equal(ctx.calls.list.length, 1);
-    assert.equal(ctx.calls.list[0].pages, 20);
+    assert.equal(ctx.calls.list[0].pages, 30);
     assert.equal(ctx.calls.detail.length, 1);
     assert.deepEqual(ctx.calls.detail[0].jobIds, ['j1']);
+  } finally {
+    finish(ctx);
+  }
+});
+
+test('AutoPilot：省份条件会展开城市并保留 cursor', async () => {
+  const ctx = setup();
+  try {
+    ctx.store.add({
+      city: '北京市',
+      province: '北京市',
+      cityCode: null,
+      keyword: '嵌入式',
+      pages: 0,
+      scope: 'province',
+    });
+    ctx.autopilot.enabled = true;
+    ctx.autopilot._stopped = false;
+    ctx.autopilot._warmupUntil = 0;
+    await ctx.autopilot._tick();
+    assert.equal(ctx.calls.list.length, 1);
+    assert.equal(ctx.calls.list[0].city, '北京');
+    assert.equal(ctx.calls.list[0].pages, 0);
+    const query = ctx.store.list()[0];
+    assert.equal(query.cursor, 0);
+    assert.equal(query.lastRunAt !== null, true);
   } finally {
     finish(ctx);
   }

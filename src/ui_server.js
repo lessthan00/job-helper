@@ -205,6 +205,12 @@ function createUiServer({ uiDir, token, handlers, logger }) {
         return;
       }
 
+      if (req.method === 'GET' && pathname === '/api/regions') {
+        const data = await handlers.regions();
+        sendJson(res, 200, { ok: true, data });
+        return;
+      }
+
       if (req.method === 'GET' && pathname === '/api/autostart') {
         const data = await handlers.autostartGet();
         sendJson(res, 200, { ok: true, data });

@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 
 /**
  * SQLite 访问层。使用 Node 24 内置 node:sqlite，避免 better-sqlite3 的
@@ -19,6 +19,21 @@ function openDatabase({ dbPath, schemaPath, logger }) {
   db.exec('PRAGMA foreign_keys = ON;');
   db.exec('PRAGMA busy_timeout = 5000;');
   db.exec(schema);
+
+  // 轻量列迁移：旧库的 watch_queries 没有 scope/province/cursor。
+  const columns = new Set(
+    db.prepare('PRAGMA table_info(watch_queries)').all().map((row) => row.name),
+  );
+  for (const [name, ddl] of [
+    ['scope', "TEXT NOT NULL DEFAULT 'city'"],
+    ['province', 'TEXT'],
+    ['cursor', 'INTEGER NOT NULL DEFAULT 0'],
+  ]) {
+    if (!columns.has(name)) {
+      db.exec(`ALTER TABLE watch_queries ADD COLUMN ${name} ${ddl}`);
+      logger?.info('SQLite 增加列', { table: 'watch_queries', column: name });
+    }
+  }
 
   // 轻量迁移：v2 增加 job_recruiter（招聘者展示信息独立表）。
   // schema 本身用 IF NOT EXISTS，因此旧库执行后会自动补表，这里只更新版本号。

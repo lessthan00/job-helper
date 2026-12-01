@@ -66,6 +66,7 @@
     },
     page: 1,
     selected: new Set(),
+    regions: [],
   };
 
   const STATUS_TEXT = {
@@ -321,8 +322,11 @@
       const meta = COLLECTION_META[c.state] || COLLECTION_META.error;
       badge.textContent = meta.label;
       badge.className = `state-badge ${meta.badge}`;
-      $('collect-sub').textContent = `${c.city || '—'} · ${c.keyword || '全部职位'} · ${c.pagesRequested || 0} 页`;
-      $('collect-pages-done').textContent = `${c.pagesDone || 0} / ${c.pagesRequested || 0}`;
+      const pagesText = Number(c.pagesRequested) === 0 ? '全部页' : `${c.pagesRequested} 页`;
+      $('collect-sub').textContent = `${c.city || '—'} · ${c.keyword || '全部职位'} · ${pagesText}`;
+      $('collect-pages-done').textContent = Number(c.pagesRequested) === 0
+        ? `${c.pagesDone || 0} / 全部`
+        : `${c.pagesDone || 0} / ${c.pagesRequested}`;
       $('collect-requests').textContent = String(c.requests || 0);
       $('collect-inserted').textContent = String(c.inserted || 0);
       $('collect-updated').textContent = String(c.updated || 0);
@@ -421,7 +425,7 @@
     attention: { label: '需要处理', badge: 'state-error' },
   };
 
-  function renderAutopilot(ap, autostart) {
+  function renderAutopilot(ap, autostart, data) {
     if (!ap) return;
     state.autopilot = ap;
     const toggle = $('autopilot-toggle');
@@ -462,9 +466,18 @@
       const chip = document.createElement('span');
       chip.className = 'watch-chip';
       const text = document.createElement('span');
-      text.textContent = `${q.city} · ${q.keyword || '不限关键词'} · ${q.pages} 页`;
+      const scopeLabel = q.scope === 'province' ? `${q.city}（全省）` : q.city;
+      const pagesLabel = Number(q.pages) === 0 ? '全部页' : `${q.pages} 页`;
+      text.textContent = `${scopeLabel} · ${q.keyword || '不限关键词'} · ${pagesLabel}`;
       const metaText = document.createElement('small');
-      metaText.textContent = q.lastRunAt ? `上次 ${formatTime(q.lastRunAt)}` : '未跑过';
+      if (q.scope === 'province') {
+        const province = state.regions.find((r) => r.name === (q.province || q.city));
+        const total = province ? province.cityCount : null;
+        const done = (q.cursor || 0);
+        metaText.textContent = total ? `${done}/${total} 城市` : '全省';
+      } else {
+        metaText.textContent = q.lastRunAt ? `上次 ${formatTime(q.lastRunAt)}` : '未跑过';
+      }
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.dataset.watchId = String(q.id);
@@ -472,6 +485,34 @@
       remove.textContent = '×';
       chip.append(text, metaText, remove);
       wrap.appendChild(chip);
+    }
+
+    const barEl = $('autopilot-bar');
+    if (barEl) {
+      const fill = barEl.firstElementChild;
+      const c = data?.collection;
+      const d = data?.detail;
+      const cActive = Boolean(c && ACTIVE_COLLECTION_STATES.has(c.state));
+      const dActive = Boolean(d && ACTIVE_DETAIL_STATES.has(d.state));
+      if (!cActive && !dActive) {
+        barEl.classList.add('hidden');
+        barEl.classList.remove('indeterminate');
+        fill.style.width = '0%';
+      } else {
+        barEl.classList.remove('hidden');
+        if (cActive) {
+          if (Number(c.pagesRequested) === 0) {
+            barEl.classList.add('indeterminate');
+            fill.style.width = '35%';
+          } else {
+            barEl.classList.remove('indeterminate');
+            fill.style.width = `${Math.round((c.pagesDone / c.pagesRequested) * 100)}%`;
+          }
+        } else {
+          barEl.classList.remove('indeterminate');
+          fill.style.width = `${d.total ? Math.round((d.processed / d.total) * 100) : 0}%`;
+        }
+      }
     }
   }
 
@@ -501,7 +542,7 @@
     setStatusValue('status-login', loginMeta.text, loginMeta.cls);
 
     renderGate(data.gate || { blocked: false });
-    renderAutopilot(data.autopilot, data.autostart);
+    renderAutopilot(data.autopilot, data.autostart, data);
 
     const c = data.collection || null;
     if (c) {
@@ -1212,6 +1253,7 @@
     $('open-boss-btn').addEventListener('click', openBoss);
     $('gate-open-boss').addEventListener('click', openBoss);
     $('gate-reset').addEventListener('click', resetGate);
+    $('autopilot-scope').addEventListener('change', syncScopeFields);
     $('autopilot-toggle').addEventListener('change', async (event) => {
       try {
         await api('/api/autopilot/enable', { method: 'POST', body: { enabled: event.target.checked } });
@@ -1242,16 +1284,21 @@
     });
     $('autopilot-add-form').addEventListener('submit', async (event) => {
       event.preventDefault();
-      const city = $('autopilot-city').value.trim();
-      if (!city) {
-        showToast('请填写城市', true);
+      const scope = $('autopilot-scope').value;
+      const area = scope === 'province'
+        ? $('autopilot-province').value
+        : $('autopilot-city').value.trim();
+      if (!area) {
+        showToast(scope === 'province' ? '请选择省份' : '请填写城市', true);
         return;
       }
       try {
         await api('/api/autopilot/queries', {
           method: 'POST',
           body: {
-            city,
+            scope,
+            city: area,
+            province: scope === 'province' ? area : undefined,
             keyword: $('autopilot-keyword').value.trim(),
             pages: Number($('autopilot-pages').value),
           },
@@ -1299,12 +1346,36 @@
     });
   }
 
+  async function loadRegions() {
+    try {
+      state.regions = await api('/api/regions');
+      const select = $('autopilot-province');
+      select.textContent = '';
+      for (const province of state.regions) {
+        const option = document.createElement('option');
+        option.value = province.name;
+        option.textContent = `${province.name}（${province.cityCount} 市）`;
+        select.appendChild(option);
+      }
+    } catch (error) {
+      showToast(error.message || '加载省份失败', true);
+    }
+  }
+
+  function syncScopeFields() {
+    const isProvince = $('autopilot-scope').value === 'province';
+    $('autopilot-province-field').classList.toggle('hidden', !isProvince);
+    $('autopilot-city-field').classList.toggle('hidden', isProvince);
+  }
+
   async function boot() {
     bind();
     if (!state.token) {
       showToast('缺少本地访问令牌。请关闭窗口后从应用快捷方式重新打开。', true);
       return;
     }
+    await loadRegions();
+    syncScopeFields();
     await refreshStatus({ quiet: true });
     await loadJobs({ quiet: true });
   }

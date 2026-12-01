@@ -8,7 +8,7 @@ const { paths, expandEnvironment } = require('./paths');
 const DEFAULTS = {
   app: {
     name: 'BOSS 职位整理助手',
-    version: '0.3.0',
+    version: '0.4.0',
     autoOpenBossWindow: true,
     openBossOnStart: true,
   },
@@ -35,8 +35,9 @@ const DEFAULTS = {
     detailApiPath: '/wapi/zpgeek/job/detail.json',
     scene: 1,
     pageSize: 30,
-    defaultPages: 5,
-    maxPages: 20,
+    // 0 = 不设页数上限，一直翻到没有更多结果
+    defaultPages: 0,
+    maxPages: 0,
     cityRequired: true,
     maxResponseBytes: 8 * 1024 * 1024,
   },
@@ -132,15 +133,13 @@ function validate(config) {
   }
 
   assertPositiveInt(config.boss.pageSize, 'boss.pageSize');
-  assertPositiveInt(config.boss.defaultPages, 'boss.defaultPages');
-  assertPositiveInt(config.boss.maxPages, 'boss.maxPages');
-  if (config.boss.defaultPages > config.boss.maxPages) {
+  assertNonNegativeInt(config.boss.defaultPages, 'boss.defaultPages');
+  assertNonNegativeInt(config.boss.maxPages, 'boss.maxPages');
+  if (config.boss.maxPages > 0 && config.boss.defaultPages > config.boss.maxPages) {
     throw new ConfigError('boss.defaultPages 不能大于 boss.maxPages');
   }
   assertPositiveInt(config.boss.maxResponseBytes, 'boss.maxResponseBytes');
-  if (config.boss.maxPages > 50) {
-    throw new ConfigError('boss.maxPages 不能超过 50');
-  }
+
   const gaps = ['gateListGapMs', 'gateDetailGapMs', 'gateCheckGapMs', 'gateOtherGapMs'];
   for (const key of gaps) {
     const value = config.rateLimit[key];

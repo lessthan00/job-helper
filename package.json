@@ -1,6 +1,6 @@
 {
   "name": "boss-job-helper",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "Windows 11 本机运行的 BOSS 直聘职位信息辅助整理工具（WebView2 + Node.js，只读采集）",
   "main": "src/main.js",
@@ -23,7 +23,8 @@
     "webview-node": "0.1.5"
   },
   "devDependencies": {
-    "@yao-pkg/pkg": "^6.26.1"
+    "@yao-pkg/pkg": "^6.26.1",
+    "china-division": "^2.7.0"
   },
   "pkg": {
     "scripts": [

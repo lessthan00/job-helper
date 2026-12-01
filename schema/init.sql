@@ -58,10 +58,13 @@ CREATE TABLE IF NOT EXISTS app_meta (
 -- Round 8：持续采集的监控条件。每条 = 城市 + 关键词 + 页数。
 CREATE TABLE IF NOT EXISTS watch_queries (
   id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  scope        TEXT NOT NULL DEFAULT 'city',
   city         TEXT NOT NULL,
+  province     TEXT,
   city_code    TEXT,
   keyword      TEXT NOT NULL DEFAULT '',
-  pages        INTEGER NOT NULL DEFAULT 5,
+  pages        INTEGER NOT NULL DEFAULT 0,
+  cursor       INTEGER NOT NULL DEFAULT 0,
   enabled      INTEGER NOT NULL DEFAULT 1,
   last_run_at  TEXT,
   last_state   TEXT,
@@ -73,4 +76,4 @@ CREATE TABLE IF NOT EXISTS watch_queries (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_watch_unique ON watch_queries(city, keyword);
 CREATE INDEX IF NOT EXISTS idx_watch_due ON watch_queries(enabled, last_run_at);
 
-INSERT OR IGNORE INTO app_meta(key, value) VALUES ('schema_version', '3');
+INSERT OR IGNORE INTO app_meta(key, value) VALUES ('schema_version', '4');

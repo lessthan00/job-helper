@@ -1562,3 +1562,22 @@ input[type="text"]:focus {
   font-size: 12px;
   color: #8a979b;
 }
+
+.autopilot-bar {
+  margin: 0 0 14px;
+  height: 6px;
+}
+
+.autopilot-bar.hidden {
+  display: none;
+}
+
+.autopilot-bar.indeterminate span {
+  animation: ap-slide 1.8s ease-in-out infinite;
+}
+
+@keyframes ap-slide {
+  0% { margin-left: 0; }
+  50% { margin-left: 65%; }
+  100% { margin-left: 0; }
+}

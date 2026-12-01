@@ -13,23 +13,24 @@ class WatchStore {
     this.db = db;
     this.stmt = {
       list: this.conn.prepare(
-        `SELECT id, city, city_code, keyword, pages, enabled, last_run_at, last_state, last_message,
-                created_at, updated_at
+        `SELECT id, scope, city, province, city_code, keyword, pages, cursor, enabled,
+                last_run_at, last_state, last_message, created_at, updated_at
            FROM watch_queries
           ORDER BY enabled DESC, COALESCE(last_run_at, '') ASC, id ASC`,
       ),
       get: this.conn.prepare('SELECT * FROM watch_queries WHERE id = ?'),
       insert: this.conn.prepare(
-        `INSERT INTO watch_queries(city, city_code, keyword, pages, enabled, created_at, updated_at)
-         VALUES (?, ?, ?, ?, 1, ?, ?)`,
+        `INSERT INTO watch_queries(scope, city, province, city_code, keyword, pages, cursor, enabled, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, 0, 1, ?, ?)`,
       ),
       update: this.conn.prepare(
         `UPDATE watch_queries
-            SET pages = ?, city_code = ?, enabled = 1, updated_at = ?
+            SET scope = ?, pages = ?, province = ?, city_code = ?, cursor = 0, enabled = 1, updated_at = ?
           WHERE id = ?`,
       ),
       remove: this.conn.prepare('DELETE FROM watch_queries WHERE id = ?'),
       setEnabled: this.conn.prepare('UPDATE watch_queries SET enabled = ?, updated_at = ? WHERE id = ?'),
+      setCursor: this.conn.prepare('UPDATE watch_queries SET cursor = ? WHERE id = ?'),
       touch: this.conn.prepare(
         'UPDATE watch_queries SET last_run_at = ?, last_state = ?, last_message = ? WHERE id = ?',
       ),
@@ -65,10 +66,13 @@ class WatchStore {
   list() {
     return this.stmt.list.all().map((row) => ({
       id: row.id,
+      scope: row.scope || 'city',
       city: row.city,
+      province: row.province,
       cityCode: row.city_code,
       keyword: row.keyword,
       pages: row.pages,
+      cursor: row.cursor || 0,
       enabled: Boolean(row.enabled),
       lastRunAt: row.last_run_at,
       lastState: row.last_state,
@@ -78,21 +82,35 @@ class WatchStore {
     }));
   }
 
-  add({ city, cityCode = null, keyword = '', pages = 5 }) {
+  add({ city, cityCode = null, keyword = '', pages = 0, scope = 'city', province = null }) {
     const name = String(city || '').trim();
-    if (!name) throw new Error('城市不能为空');
+    if (!name) throw new Error('城市/省份不能为空');
     const key = String(keyword || '').trim();
-    const pageCount = Math.max(1, Math.min(50, Number(pages) || 5));
+    const pageCount = Math.max(0, Number(pages) || 0);
     const ts = nowIso();
+    const normalizedScope = scope === 'province' ? 'province' : 'city';
     const existing = this.conn
       .prepare('SELECT id FROM watch_queries WHERE city = ? AND keyword = ?')
       .get(name, key);
     if (existing) {
-      this.stmt.update.run(pageCount, cityCode, ts, existing.id);
+      this.stmt.update.run(normalizedScope, pageCount, province, cityCode, ts, existing.id);
       return { id: existing.id, updated: true };
     }
-    const info = this.stmt.insert.run(name, cityCode, key, pageCount, ts, ts);
+    const info = this.stmt.insert.run(
+      normalizedScope,
+      name,
+      province,
+      cityCode,
+      key,
+      pageCount,
+      ts,
+      ts,
+    );
     return { id: Number(info.lastInsertRowid), updated: false };
+  }
+
+  setCursor(id, cursor) {
+    this.stmt.setCursor.run(Math.max(0, Number(cursor) || 0), Number(id));
   }
 
   remove(id) {
@@ -105,8 +123,9 @@ class WatchStore {
     return info.changes > 0;
   }
 
-  touch(id, { state = null, message = null, at = nowIso() } = {}) {
+  touch(id, { state = null, message = null, at = nowIso(), resetCursor = false } = {}) {
     this.stmt.touch.run(at, state, message, Number(id));
+    if (resetCursor) this.stmt.setCursor.run(0, Number(id));
   }
 
   /** 取一条到期的监控条件；intervalMinutes 为两次同一条件的最小间隔。 */
@@ -136,10 +155,13 @@ class WatchStore {
   _map(row) {
     return {
       id: row.id,
+      scope: row.scope || 'city',
       city: row.city,
+      province: row.province,
       cityCode: row.city_code,
       keyword: row.keyword,
       pages: row.pages,
+      cursor: row.cursor || 0,
       enabled: Boolean(row.enabled),
       lastRunAt: row.last_run_at,
       lastState: row.last_state,
