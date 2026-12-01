@@ -56,7 +56,7 @@ function writeConsole(stream, text) {
 }
 
 function printHelp() {
-  process.stdout.write(`${APP_TITLE} v0.5.9\n\n`);
+  process.stdout.write(`${APP_TITLE} v0.5.11\n\n`);
   process.stdout.write('用法：\n');
   process.stdout.write('  npm start                 启动控制台与 BOSS 登录窗口\n');
   process.stdout.write('  npm run doctor           环境体检（WebView2 / Node / 目录 / 端口）\n');
@@ -190,7 +190,7 @@ async function main() {
     return 0;
   }
   if (args.version) {
-    writeConsole(process.stdout, '0.5.9\n');
+    writeConsole(process.stdout, '0.5.11\n');
     return 0;
   }
   if (args.selfTest) {
